@@ -1,0 +1,325 @@
+'use strict';
+/**
+ * ProTrack Enterprise — Reports & Analytics Routes  /api/reports/*
+ */
+const router = require('express').Router();
+const { Op }  = require('sequelize');
+const { ProductionSlot, SlotItem, DowntimeEvent, Plan, ProductionLine, Fractal, Product, ProductRevision, ShiftInterval, DowntimeCategory, PlantSettings } = require('../models');
+const { calcOEE, calcLabour, calcDowntimePareto, calcPlanVsActual, slotMinutes, num } = require('../config/calcEngine');
+const { calcSAR } = require('../config/sarEngine');
+const { validate, F } = require('../middleware/validate');
+
+// ─── Query validation shared by every report endpoint ───
+const reportQuery = validate.query({
+  date:      F.date(),
+  from:      F.date(),
+  to:        F.date(),
+  lineId:    F.str({ max: 64 }),
+  shiftCode: F.pattern(/^[A-Za-z0-9_-]{1,16}$/),
+});
+
+// Cap ranges so one URL can't ask the DB to materialise years of slots
+function rangeGuard(req, res, next) {
+  const { from, to } = req.query;
+  if (from && to) {
+    const days = (Date.parse(to) - Date.parse(from)) / 86400_000;
+    if (days < 0)   return res.status(400).json({ error: '"to" must not be before "from"' });
+    if (days > 366) return res.status(400).json({ error: 'Date range too large (max 366 days)' });
+  }
+  next();
+}
+const guarded = [reportQuery, rangeGuard];
+
+// ─── Helpers ─────────────────────────────────────────
+async function fetchSlotRange(where) {
+  return ProductionSlot.findAll({
+    where,
+    include: [
+      { model: SlotItem,      as: 'items'     },
+      { model: DowntimeEvent, as: 'downtimes' },
+    ],
+    order: [['date','ASC'],['lineId','ASC'],['shiftCode','ASC'],['timeSlot','ASC']],
+  });
+}
+
+function buildWhere(query) {
+  const { date, from, to, lineId, shiftCode } = query;
+  const where = {};
+  if (date)           where.date      = date;
+  if (from && to)     where.date      = { [Op.between]: [from, to] };
+  else if (from)      where.date      = { [Op.gte]: from };
+  else if (to)        where.date      = { [Op.lte]: to };
+  if (lineId)         where.lineId    = lineId;
+  if (shiftCode)      where.shiftCode = shiftCode;
+  return where;
+}
+
+/** Blueprint PROD minutes per shiftCode, loaded once per request */
+async function getShiftMinMap() {
+  const ivs = await ShiftInterval.findAll({ where: { intervalType: 'PROD' } });
+  const map = {};
+  for (const iv of ivs) {
+    if (!iv.startTime || !iv.endTime) continue;
+    const parse = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
+    let mins = parse(iv.endTime) - parse(iv.startTime);
+    if (mins < 0) mins += 1440;
+    map[iv.shiftCode] = (map[iv.shiftCode] || 0) + mins;
+  }
+  return map;
+}
+
+/**
+ * Total Shift Time for DLE = blueprint minutes summed over every distinct
+ * (line × date × shift) present in the slots in scope. This is what makes
+ * DLE correct for date ranges, multi-line views, and partially-entered
+ * shifts: once a shift has any entry, its FULL blueprint time counts.
+ */
+function totalBlueprintMin(slots, shiftMinMap) {
+  const seen = new Set();
+  let total = 0;
+  for (const s of (slots || [])) {
+    const key = `${s.lineId}|${s.date}|${s.shiftCode}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    total += num(shiftMinMap[s.shiftCode], 0);
+  }
+  return total;
+}
+
+/** Tag every downtime event with its category's planned/unplanned flag */
+async function annotatePlannedDt(slots) {
+  const cats = await DowntimeCategory.findAll();
+  const plannedByName = {};
+  for (const c of cats) plannedByName[c.name] = !!c.isPlanned;
+  for (const s of slots) {
+    for (const d of (s.downtimes || [])) d.isPlanned = plannedByName[d.category] || false;
+  }
+  return slots;
+}
+
+/** SAR qty tolerance (±%) from Plant Settings */
+async function getSarTolerance() {
+  const st = await PlantSettings.findOne();
+  return num(st?.sarTolerancePct, 10);
+}
+
+/**
+ * Plans are per DAY (uploaded by PPC), so plan-adherence reports (SAR,
+ * Plan-vs-Actual) always compare against FULL-DAY production — a shift
+ * filter applies only to time-based reports (OEE, DLE, Downtime).
+ */
+function buildDayWhere(query) {
+  const w = buildWhere(query);
+  delete w.shiftCode;
+  return w;
+}
+
+function plainSlots(slots) {
+  return slots.map(s => ({
+    ...s.toJSON(),
+    items:     (s.items     || []).map(i => i.toJSON()),
+    downtimes: (s.downtimes || []).map(d => d.toJSON()),
+  }));
+}
+
+// ═══════════════════════════════════════════════════════
+//  OEE REPORT
+// ═══════════════════════════════════════════════════════
+router.get('/oee', ...guarded, async (req,res,next) => {
+  try {
+    const slots  = await annotatePlannedDt(plainSlots(await fetchSlotRange(buildWhere(req.query))));
+    const lines  = await ProductionLine.findAll({ include:[{ model:Fractal, as:'fractal' }] });
+    const lineMap = {};
+    for (const l of lines) lineMap[l.id] = { name:l.name, fractal:l.fractal?.name||'' };
+    const lineIds = [...new Set(slots.map(s => s.lineId))];
+    const byLine  = lineIds.map(lid => {
+      const ls = slots.filter(s => s.lineId===lid);
+      return { lineId:lid, lineName:lineMap[lid]?.name||lid, fractal:lineMap[lid]?.fractal||'', ...calcOEE(ls) };
+    });
+    res.json({ overall:calcOEE(slots), byLine, slotCount:slots.length });
+  } catch(e){next(e);}
+});
+
+// ═══════════════════════════════════════════════════════
+//  DLE & MANPOWER REPORT
+// ═══════════════════════════════════════════════════════
+router.get('/labour', ...guarded, async (req,res,next) => {
+  try {
+    const slots  = plainSlots(await fetchSlotRange(buildWhere(req.query)));
+    const lines  = await ProductionLine.findAll({ include:[{ model:Fractal, as:'fractal' }] });
+    const lineMap = {};
+    for (const l of lines) lineMap[l.id]={ name:l.name, fractal:l.fractal?.name||'' };
+
+    // Blueprint minutes per (line × date × shift) actually in scope —
+    // computed separately for each line and for the overall figure.
+    const shiftMinMap = await getShiftMinMap();
+
+    const lineIds = [...new Set(slots.map(s => s.lineId))];
+    const byLine  = lineIds.map(lid => {
+      const ls = slots.filter(s => s.lineId===lid);
+      return { lineId:lid, lineName:lineMap[lid]?.name||lid, fractal:lineMap[lid]?.fractal||'',
+               ...calcLabour(ls, totalBlueprintMin(ls, shiftMinMap)) };
+    });
+    res.json({ overall: calcLabour(slots, totalBlueprintMin(slots, shiftMinMap)), byLine });
+  } catch(e){next(e);}
+});
+
+// ═══════════════════════════════════════════════════════
+//  SAR — Sequence Adherence Rate (day-level, sequence-based)
+// ═══════════════════════════════════════════════════════
+async function sarHandler(req,res,next) {
+  try {
+    // Day-level: plans are per day, so actuals are full-day regardless
+    // of any shift filter (shift affects only time-based reports).
+    const where     = buildDayWhere(req.query);
+    const planWhere = { date: where.date || { [Op.gte]:'2000-01-01' } };
+    if (req.query.lineId) planWhere.lineId = req.query.lineId;
+    const [slots, plans, tolerancePct] = await Promise.all([
+      fetchSlotRange(where),
+      Plan.findAll({ where:planWhere, order:[['sequence','ASC']] }),
+      getSarTolerance(),
+    ]);
+    res.json(calcSAR(plans.map(p=>p.toJSON()), plainSlots(slots), { tolerancePct }));
+  } catch(e){next(e);}
+}
+router.get('/sar', ...guarded, sarHandler);
+router.get('/rsf', ...guarded, sarHandler);   // legacy alias
+
+// ═══════════════════════════════════════════════════════
+//  DOWNTIME PARETO
+// ═══════════════════════════════════════════════════════
+router.get('/downtime', ...guarded, async (req,res,next) => {
+  try {
+    const slots  = await annotatePlannedDt(plainSlots(await fetchSlotRange(buildWhere(req.query))));
+    const pareto = calcDowntimePareto(slots);
+    const events = slots.flatMap(s =>
+      (s.downtimes||[]).map(d => ({ ...d, date:s.date, lineId:s.lineId, shiftCode:s.shiftCode, timeSlot:s.timeSlot }))
+    );
+    res.json({ ...pareto, events });
+  } catch(e){next(e);}
+});
+
+// ═══════════════════════════════════════════════════════
+//  PLAN VS ACTUAL
+// ═══════════════════════════════════════════════════════
+router.get('/plan-vs-actual', ...guarded, async (req,res,next) => {
+  try {
+    // Day-level (plans are per day — see buildDayWhere)
+    const where    = buildDayWhere(req.query);
+    const planWhere = { date: where.date || { [Op.gte]:'2000-01-01' } };
+    if (req.query.lineId) planWhere.lineId = req.query.lineId;
+    const [slots,plans,lines,prods] = await Promise.all([
+      fetchSlotRange(where),
+      Plan.findAll({ where:planWhere, order:[['date','ASC'],['lineId','ASC'],['sequence','ASC']] }),
+      ProductionLine.findAll({ include:[{ model:Fractal, as:'fractal' }] }),
+      Product.findAll(),
+    ]);
+    const lineMap={}, prodMap={};
+    for (const l of lines) lineMap[l.id]={ name:l.name, fractal:l.fractal?.name||'' };
+    for (const p of prods) prodMap[p.id]={ partNumber:p.partNumber, name:p.name };
+    const result = calcPlanVsActual(plans.map(p=>p.toJSON()), plainSlots(slots));
+    result.rows  = result.rows.map(r => ({
+      ...r,
+      lineName:    lineMap[r.lineId]?.name    || r.lineId,
+      fractal:     lineMap[r.lineId]?.fractal  || '',
+      partNumber:  prodMap[r.productId]?.partNumber || r.productId,
+      productName: prodMap[r.productId]?.name       || '',
+    }));
+    res.json(result);
+  } catch(e){next(e);}
+});
+
+// ═══════════════════════════════════════════════════════
+//  PMR — Production Monitoring Report (full combined)
+// ═══════════════════════════════════════════════════════
+router.get('/pmr', ...guarded, async (req,res,next) => {
+  try {
+    const whereShift = buildWhere(req.query);     // shift-filtered: OEE, DLE, downtime
+    const whereDay   = buildDayWhere(req.query);  // full day: SAR, plan-vs-actual
+    const planWhere  = { date: whereDay.date || { [Op.gte]:'2000-01-01' } };
+    if (req.query.lineId) planWhere.lineId = req.query.lineId;
+
+    const [rawSlotsShift, rawSlotsDay, plans, lines, prods, shiftMinMap, tolerancePct] = await Promise.all([
+      fetchSlotRange(whereShift),
+      fetchSlotRange(whereDay),
+      Plan.findAll({ where:planWhere, order:[['date','ASC'],['lineId','ASC'],['sequence','ASC']] }),
+      ProductionLine.findAll({ include:[{ model:Fractal, as:'fractal' }] }),
+      Product.findAll({ include:[{ model:ProductRevision, as:'revisions' }] }),
+      getShiftMinMap(),
+      getSarTolerance(),
+    ]);
+
+    const slots    = await annotatePlannedDt(plainSlots(rawSlotsShift));
+    const daySlots = plainSlots(rawSlotsDay);
+    const lineMap={}, prodMap={};
+    for (const l of lines) lineMap[l.id]={ name:l.name, fractal:l.fractal?.name||'' };
+    for (const p of prods) prodMap[p.id]=p.toJSON();
+
+    const lineIds = [...new Set([...plans.map(p=>p.lineId), ...slots.map(s=>s.lineId), ...daySlots.map(s=>s.lineId)])];
+
+    const groups = lineIds.map(lid => {
+      const ls     = slots.filter(s => s.lineId===lid);       // shift scope
+      const lsDay  = daySlots.filter(s => s.lineId===lid);    // day scope
+      const lPlans = plans.filter(p => p.lineId===lid).map(p => ({ ...p.toJSON(), lineId:lid }));
+
+      const sarResult = calcSAR(lPlans, lsDay, { tolerancePct });
+      const pvaResult = calcPlanVsActual(lPlans, lsDay);
+
+      const sarMap = {};
+      for (const r of sarResult.rows) {
+        sarMap[`${r.date}|${r.lineId}|${r.productId}|${r.sequence}`] = r;
+      }
+
+      const mergedRows = pvaResult.rows.map(r => {
+        const m = sarMap[`${r.date}|${r.lineId}|${r.productId}|${r.sequence}`] || {};
+        return {
+          ...r,
+          qtyAdh:      r.unplanned ? '—' : (m.qtyAdh || 'N'),
+          seqAdh:      r.unplanned ? '—' : (m.seqAdh || 'N'),
+          sar:         m.sar || 0,
+          rsf:         m.sar || 0,   // legacy field name
+          rowQty:      r.actual,               // per-sequence qty — rows sum to the total
+          partTotalQty: m.actualQty ?? r.actual, // whole-part total (context)
+          actualQty:   r.actual,               // legacy consumers now get the per-seq figure
+          partNumber:  prodMap[r.productId]?.partNumber || r.productId,
+          productName: prodMap[r.productId]?.name       || '',
+        };
+      });
+
+      const labourRes = calcLabour(ls, totalBlueprintMin(ls, shiftMinMap));
+
+      return {
+        lineId:   lid,
+        lineName: lineMap[lid]?.name   || lid,
+        fractal:  lineMap[lid]?.fractal || '',
+        oee:      calcOEE(ls),
+        labour:   labourRes,
+        sar:      sarResult,
+        rsf:      sarResult,          // legacy key
+        pva:      pvaResult,
+        downtime: calcDowntimePareto(ls),
+        pva_rows: mergedRows,
+      };
+    });
+
+    res.json({
+      meta: {
+        date:req.query.date, from:req.query.from, to:req.query.to,
+        shift:req.query.shiftCode||'All',
+        note: req.query.shiftCode
+          ? 'OEE/DLE/Downtime are shift-filtered; SAR and Plan-vs-Actual are whole-day (plans are per day).'
+          : undefined,
+        sarTolerancePct: tolerancePct,
+      },
+      overall: {
+        oee:     calcOEE(slots),
+        labour:  calcLabour(slots, totalBlueprintMin(slots, shiftMinMap)),
+        pva:     calcPlanVsActual(plans.map(p=>p.toJSON()), daySlots),
+        downtime: calcDowntimePareto(slots),
+      },
+      groups,
+    });
+  } catch(e){next(e);}
+});
+
+module.exports = router;

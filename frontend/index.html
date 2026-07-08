@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ProTrack Enterprise — Production Monitoring</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div class="app">
+
+  <!-- ══════════════ SIDEBAR ══════════════ -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar__brand">
+      <div class="sidebar__logo">
+        <span class="sidebar__logo-dot"></span>ProTrack
+      </div>
+      <div class="sidebar__ver">Enterprise v1.0</div>
+      <div class="sidebar__plant" id="plant-pill">Manufacturing Plant</div>
+    </div>
+
+    <!-- Role selector -->
+    <div class="sidebar__roles locked" id="role-tabs">
+      <button class="role-btn active" data-role="operator">Operator</button>
+      <button class="role-btn" data-role="ppc">PPC</button>
+      <button class="role-btn" data-role="supervisor">Supervisor</button>
+      <button class="role-btn" data-role="admin">Admin</button>
+    </div>
+    <button class="sidebar__switch-btn" id="switch-role-btn">⇄ Switch Role</button>
+
+    <!-- Nav links rendered by JS -->
+    <nav class="sidebar__nav" id="main-nav"></nav>
+
+    <div class="sidebar__footer">
+      <div style="font-size:10px;color:#475569">ProTrack Enterprise © 2026</div>
+    </div>
+  </aside>
+
+  <!-- ══════════════ MAIN ══════════════ -->
+  <div class="main">
+
+    <!-- Top bar -->
+    <div class="topbar">
+      <div class="topbar__left">
+        <span class="pill" id="db-status-pill">Connecting…</span>
+      </div>
+      <div class="topbar__right">
+        <button class="btn btn--sm" id="refresh-btn">↺ Refresh</button>
+        <button class="btn btn--sm" id="export-json-btn">⬇ Export JSON</button>
+        <button class="btn btn--sm btn--danger" id="mobile-menu-btn" style="display:none">☰</button>
+      </div>
+    </div>
+
+    <div class="page-content" id="page-content">
+
+      <!-- ══ OPERATOR: Production Entry ══ -->
+      <section id="op-entry" class="page active">
+        <div class="page-hdr">
+          <div><h1>Production Entry</h1><p>Hour-wise actual entry with manpower, setup, downtime &amp; unplanned production.</p></div>
+        </div>
+        <!-- Filter bar: one horizontal row — date, line, shift, load, then live stats -->
+        <div class="card op-filterbar">
+          <div class="field field--sm"><label class="field__label">Date</label><input id="op-date" type="date" class="field__input"></div>
+          <div class="field"><label class="field__label">Line / Cell</label><select id="op-line" class="field__select" data-fill="lines"></select></div>
+          <div class="field field--sm"><label class="field__label">Shift</label>
+            <select id="op-shift" class="field__select" data-fill="shifts"></select>
+          </div>
+          <button class="btn btn--primary" id="op-load-btn">Load Shift</button>
+          <div class="op-filterbar__stats">
+            <div class="quick-stat"><div class="quick-stat__n" id="op-prod-min">—</div><div class="quick-stat__lbl">Prod Min</div></div>
+            <div class="quick-stat"><div class="quick-stat__n" id="op-break-min">—</div><div class="quick-stat__lbl">Break Min</div></div>
+            <div class="quick-stat"><div class="quick-stat__n" id="op-submitted">—</div><div class="quick-stat__lbl">Submitted</div></div>
+            <div class="quick-stat"><div class="quick-stat__n" id="op-pending">—</div><div class="quick-stat__lbl">Pending</div></div>
+          </div>
+        </div>
+        <!-- Shift blueprint chips, collapsible -->
+        <details class="op-timeline-details"><summary>Shift time blueprint</summary>
+          <div class="timeline" id="op-timeline" style="margin-top:8px"></div>
+        </details>
+        <!-- Live day progress, full width -->
+        <div id="op-live-summary"></div>
+        <!-- Hourly entry cards -->
+        <div id="op-hours"></div>
+      </section>
+
+      <!-- ══ OPERATOR: Shift View ══ -->
+      <section id="op-view" class="page">
+        <div class="page-hdr"><h1>Shift View</h1></div>
+        <div class="card">
+          <div class="form-row">
+            <div class="field"><label class="field__label">Date</label><input id="ov-date" type="date" class="field__input"></div>
+            <div class="field"><label class="field__label">Line</label><select id="ov-line" class="field__select" data-fill="lines" data-all-label="All Lines"></select></div>
+            <button class="btn btn--primary" id="ov-load-btn" style="align-self:flex-end">View</button>
+          </div>
+        </div>
+        <div id="op-view-box"></div>
+      </section>
+
+      <!-- ══ PPC: Plan Upload ══ -->
+      <section id="ppc-plan" class="page">
+        <div class="page-hdr">
+          <div><h1>Plan Upload</h1><p>Upload CSV or manually add daily production plan.</p></div>
+          <div class="page-hdr__actions">
+            <button class="btn" id="plan-template-btn">⬇ CSV Template</button>
+            <label class="btn btn--primary" style="cursor:pointer">
+              ⬆ Upload CSV<input type="file" accept=".csv,.txt" id="plan-csv-input" style="display:none">
+            </label>
+          </div>
+        </div>
+        <div id="plan-csv-preview"></div>
+        <div class="card">
+          <div class="card__title">Manual Plan Entry</div>
+          <div class="form-row">
+            <div class="field"><label class="field__label">Date</label><input id="pl-date" type="date" class="field__input"></div>
+            <div class="field"><label class="field__label">Line</label><select id="pl-line" class="field__select" data-fill="lines"></select></div>
+            <div class="field"><label class="field__label">Product</label><select id="pl-prod" class="field__select" data-fill="products"></select></div>
+            <div class="field field--sm"><label class="field__label">Seq</label><input id="pl-seq" type="number" value="1" min="1" class="field__input"></div>
+            <div class="field field--sm"><label class="field__label">Planned Qty</label><input id="pl-qty" type="number" min="0" class="field__input"></div>
+            <button class="btn btn--success" id="pl-save-btn" style="align-self:flex-end">Save Plan</button>
+          </div>
+        </div>
+        <div id="plan-box"></div>
+      </section>
+
+      <!-- ══ PPC: Plan View ══ -->
+      <section id="ppc-view" class="page">
+        <div class="page-hdr">
+          <div><h1>Plan View</h1></div>
+          <button class="btn" id="plan-export-btn">⬇ Export Plan CSV</button>
+        </div>
+        <div class="card">
+          <div class="form-row">
+            <div class="field"><label class="field__label">From</label><input id="pv-from" type="date" class="field__input"></div>
+            <div class="field"><label class="field__label">To</label><input id="pv-to" type="date" class="field__input"></div>
+            <div class="field"><label class="field__label">Fractal</label><select id="pv-fractal" class="field__select" data-fill="fractals" data-all-label="All Fractals"></select></div>
+            <div class="field"><label class="field__label">Line</label><select id="pv-line" class="field__select" data-fill="lines" data-all-label="All Lines"></select></div>
+            <button class="btn btn--primary" id="pv-load-btn" style="align-self:flex-end">View</button>
+          </div>
+        </div>
+        <div id="plan-view-box"></div>
+      </section>
+
+      <!-- ══ SUPERVISOR: Dashboard ══ -->
+      <section id="sup-dash" class="page">
+        <div class="page-hdr">
+          <div><h1>Dashboard</h1><p>Live cross-line production status.</p></div>
+          <div class="page-hdr__actions">
+            <div class="field field--sm"><label class="field__label">Date</label><input id="dash-date" type="date" class="field__input"></div>
+            <div class="field field--sm"><label class="field__label">Shift</label>
+              <select id="dash-shift" class="field__select" data-fill="shifts" data-all-label="All Shifts"></select>
+            </div>
+            <div class="view-toggle">
+              <button class="view-toggle__btn active" data-view="cards" id="dash-view-cards">⊞ Cards</button>
+              <button class="view-toggle__btn" data-view="table" id="dash-view-table">≡ Table</button>
+            </div>
+            <button class="btn btn--primary btn--sm" id="dash-refresh-btn">↺</button>
+          </div>
+        </div>
+        <div id="dash-kpis" class="kpi-grid" style="margin-bottom:14px"></div>
+        <div id="dash-content"></div>
+      </section>
+
+      <!-- ══ SUPERVISOR: Reports Centre ══ -->
+      <section id="sup-reports" class="page">
+        <div class="page-hdr">
+          <div><h1>Reports Centre</h1></div>
+          <button class="btn btn--success" id="rep-export-btn">⬇ Export Current</button>
+        </div>
+        <div class="card">
+          <div class="form-row">
+            <div class="field"><label class="field__label">From</label><input id="r-from" type="date" class="field__input"></div>
+            <div class="field"><label class="field__label">To</label><input id="r-to" type="date" class="field__input"></div>
+            <div class="field field--sm"><label class="field__label">Shift</label>
+              <select id="r-shift" class="field__select" data-fill="shifts" data-all-label="All"></select>
+            </div>
+            <div class="field"><label class="field__label">Fractal</label><select id="r-fractal" class="field__select" data-fill="fractals" data-all-label="All Fractals"></select></div>
+            <div class="field"><label class="field__label">Line</label><select id="r-line" class="field__select" data-fill="lines" data-all-label="All Lines"></select></div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+            <button class="btn btn--primary btn--sm rep-type-btn active" data-type="plan">Plan vs Actual</button>
+            <button class="btn btn--sm rep-type-btn" data-type="mp">Manpower</button>
+            <button class="btn btn--sm rep-type-btn" data-type="dle">DLE</button>
+            <button class="btn btn--sm rep-type-btn" data-type="oee">OEE</button>
+            <button class="btn btn--sm rep-type-btn" data-type="rsf">SAR</button>
+            <button class="btn btn--sm rep-type-btn" data-type="dt">Downtime Pareto</button>
+            <button class="btn btn--sm rep-type-btn" data-type="notok">🔴 Not-OK Defects</button>
+          </div>
+        </div>
+        <div id="report-output"></div>
+      </section>
+
+      <!-- ══ SUPERVISOR: PMR ══ -->
+      <section id="sup-prod" class="page">
+        <div class="page-hdr">
+          <div><h1>Production Monitoring Report</h1><p>Fractal-wise report. SAR uses both Qty and Sequence adherence (day-level, sequence-based).</p></div>
+          <div class="page-hdr__actions">
+            <button class="btn btn--success" id="pmr-export-btn">⬇ Export Excel</button>
+            <button class="btn" data-onclick="window.print()">🖨 Print</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="form-row">
+            <div class="field"><label class="field__label">Date</label><input id="pmr-date" type="date" class="field__input"></div>
+            <div class="field field--sm"><label class="field__label">Shift</label>
+              <select id="pmr-shift" class="field__select" data-fill="shifts" data-all-label="All"></select>
+            </div>
+            <div class="field"><label class="field__label">Fractal</label><select id="pmr-fractal" class="field__select" data-fill="fractals" data-all-label="All Fractals"></select></div>
+            <div class="field"><label class="field__label">Line</label><select id="pmr-line" class="field__select" data-fill="lines" data-all-label="All Lines"></select></div>
+            <button class="btn btn--primary" id="pmr-load-btn" style="align-self:flex-end">Generate</button>
+          </div>
+          <div class="formula"><b>Required MP</b> = Σ(OK × CT) ÷ Σ(Avail − Setup) &nbsp;|&nbsp; <b>Actual MP</b> = Σ(MP × Avail) ÷ Σ(Avail) &nbsp;|&nbsp; <b>MP Gap</b> = Actual − Required</div>
+          <div class="formula"><b>DLE %</b> = Σ(CT × OK) ÷ (Σ(Avail − Setup) × Actual MP) × 100</div>
+          <div class="formula"><b>OEE:</b> Availability × min(Performance,1.0) × Quality × 100 &nbsp;|&nbsp; Operating = Worked − Setup − DT &nbsp;|&nbsp; Perf = Ideal ÷ Operating &nbsp;|&nbsp; Ideal = Σ(Pitch × TotalQty)</div>
+        </div>
+        <div id="pmr-report"></div>
+      </section>
+
+      <!-- ══ ADMIN: Master Data ══ -->
+      <section id="adm-master" class="page">
+        <div class="page-hdr"><h1>Master Data</h1></div>
+        <div id="admin-box"></div>
+      </section>
+
+      <!-- ══ ADMIN: Shift Slots ══ -->
+      <section id="adm-slots" class="page">
+        <div class="page-hdr"><h1>Shift Slot Manager</h1></div>
+        <div id="slot-box"></div>
+      </section>
+
+      <!-- ══ ADMIN: Downtime Categories ══ -->
+      <section id="adm-dt" class="page">
+        <div class="page-hdr"><h1>Downtime Categories</h1></div>
+        <div id="dt-box"></div>
+      </section>
+
+      <!-- ══ ADMIN: Audit / DB Health ══ -->
+      <section id="adm-audit" class="page">
+        <div class="page-hdr"><h1>Audit &amp; Database Health</h1></div>
+        <div id="db-health-box" class="card"></div>
+        <div class="card" style="margin-top:12px">
+          <div class="card__title">Audit Log</div>
+          <div style="display:flex;gap:6px;margin-bottom:8px">
+            <button class="btn btn--sm" id="audit-load-more-btn">Load More</button>
+          </div>
+          <div id="audit-box" style="max-height:500px;overflow-y:auto"></div>
+        </div>
+      </section>
+
+      <!-- ══ ADMIN: Defect Categories ══ -->
+      <section id="adm-defcat" class="page">
+        <div class="page-hdr"><h1>Not-OK Defect Categories</h1><p>Manage categories shown in the operator Not-OK breakdown modal.</p></div>
+        <div id="defcat-box"></div>
+      </section>
+
+      <!-- ══ ADMIN: Import JSON ══ -->
+      <section id="adm-import" class="page">
+        <div class="page-hdr"><h1>Import from File-based Prototype</h1><p>Migrate MasterData.json + CurrentSixMonthDatabase JSON into the enterprise database.</p></div>
+        <div class="card">
+          <div class="card__title">Upload MasterData.json</div>
+          <label class="btn"><input type="file" id="import-master-file" accept=".json" style="display:none">Choose MasterData.json</label>
+          <span id="import-master-name" style="margin-left:8px;font-size:12px;color:#64748b"></span>
+        </div>
+        <div class="card">
+          <div class="card__title">Upload CurrentSixMonthDatabase JSON</div>
+          <label class="btn"><input type="file" id="import-current-file" accept=".json" style="display:none">Choose Current DB JSON</label>
+          <span id="import-current-name" style="margin-left:8px;font-size:12px;color:#64748b"></span>
+        </div>
+        <button class="btn btn--success" id="import-run-btn" style="margin-top:4px" disabled>⬆ Import to Database</button>
+        <div id="import-result" style="margin-top:10px"></div>
+      </section>
+
+      <!-- ═══ ADMIN: USERS ═══ -->
+      <section id="adm-users" class="page">
+        <div class="page-hdr"><h1>User Accounts</h1></div>
+        <div id="users-output"></div>
+      </section>
+
+    </div><!-- /page-content -->
+  </div><!-- /main -->
+</div><!-- /app -->
+
+<div id="toast" class="toast"></div>
+
+<script src="/js/dom-actions.js"></script>
+<script src="/js/auth.js"></script>
+<script src="/js/license.js"></script>
+<script src="/js/api.js"></script>
+<script src="/js/app.js"></script>
+<script src="/js/modules/operator.js"></script>
+<script src="/js/modules/plan.js"></script>
+<script src="/js/modules/dashboard.js"></script>
+<script src="/js/modules/reports.js"></script>
+<script src="/js/modules/pmr.js"></script>
+<script src="/js/modules/excelExport.js"></script>
+<script src="/js/modules/admin.js"></script>
+<script src="/js/modules/users.js"></script>
+<script src="/js/main.js"></script>
+</body>
+</html>
