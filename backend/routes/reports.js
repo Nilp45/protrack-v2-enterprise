@@ -322,4 +322,91 @@ router.get('/pmr', ...guarded, async (req,res,next) => {
   } catch(e){next(e);}
 });
 
+// ═══════════════════════════════════════════════════════
+//  PLANT HEAD — executive live view (today + 7-day trend)
+// ═══════════════════════════════════════════════════════
+router.get('/plant-head', ...guarded, async (req,res,next) => {
+  try {
+    const today = req.query.date || new Date().toISOString().slice(0,10);
+    const from7 = new Date(Date.parse(today) - 6*86400_000).toISOString().slice(0,10);
+
+    const [rawWeek, plansWeek, lines, shiftMinMap, tolerancePct] = await Promise.all([
+      fetchSlotRange({ date: { [Op.between]: [from7, today] } }),
+      Plan.findAll({ where: { date: { [Op.between]: [from7, today] } } }),
+      ProductionLine.findAll({ include:[{ model:Fractal, as:'fractal' }] }),
+      getShiftMinMap(),
+      getSarTolerance(),
+    ]);
+    const week = await annotatePlannedDt(plainSlots(rawWeek));
+    const lineMap = {};
+    for (const l of lines) lineMap[l.id] = { name:l.name, fractal:l.fractal?.name||'' };
+
+    const dayOf = d => week.filter(s => s.date === d);
+    const plansOf = d => plansWeek.filter(p => p.date === d).map(p=>p.toJSON());
+
+    // ── Today, overall + per line ──
+    const tSlots = dayOf(today), tPlans = plansOf(today);
+    const oeeT  = calcOEE(tSlots);
+    const pvaT  = calcPlanVsActual(tPlans, tSlots);
+    const sarT  = calcSAR(tPlans, tSlots, { tolerancePct });
+    const labT  = calcLabour(tSlots, totalBlueprintMin(tSlots, shiftMinMap));
+    const dtT   = calcDowntimePareto(tSlots);
+
+    const lineIds = [...new Set([...tSlots.map(s=>s.lineId), ...tPlans.map(p=>p.lineId)])];
+    const byLine = lineIds.map(lid => {
+      const ls = tSlots.filter(s=>s.lineId===lid);
+      const lp = tPlans.filter(p=>p.lineId===lid);
+      const oee = calcOEE(ls), pva = calcPlanVsActual(lp, ls), dt = calcDowntimePareto(ls);
+      // Andon state: red = heavy unplanned DT or very low OEE; amber = attention
+      const state = (dt.unplannedMin >= 45 || (oee.oee < 60 && ls.length)) ? 'RED'
+                  : (oee.oee < 75 || pva.completion < 85) ? 'AMBER' : 'GREEN';
+      return {
+        lineId: lid, name: lineMap[lid]?.name || lid, fractal: lineMap[lid]?.fractal || '',
+        oee: oee.oee, completion: pva.completion, plan: pva.planTotal,
+        actual: pva.actualTotal, unplannedDt: dt.unplannedMin, defects: oee.totalQty - oee.okQty,
+        hasData: ls.length > 0, state,
+      };
+    }).sort((a,b) => (a.fractal+a.name).localeCompare(b.fractal+b.name));
+
+    // ── Top losses today ──
+    const topDowntime = dtT.rows.filter(r=>!r.isPlanned).slice(0,5)
+      .map(r => ({ category:r.category, minutes:r.minutes, pct:r.pctOfUnplanned }));
+    const defAgg = {};
+    for (const sl of tSlots) for (const it of (sl.items||[])) {
+      let classified = 0;
+      try {
+        for (const b of JSON.parse(it.nokRemark||'[]')) {
+          defAgg[b.category] = (defAgg[b.category]||0) + num(b.qty); classified += num(b.qty);
+        }
+      } catch {}
+      const rem = num(it.actualNotOk) - classified;
+      if (rem > 0) defAgg['(Unclassified)'] = (defAgg['(Unclassified)']||0) + rem;
+    }
+    const topDefects = Object.entries(defAgg).sort((a,b)=>b[1]-a[1]).slice(0,5)
+      .map(([category,qty]) => ({ category, qty }));
+
+    // ── 7-day trend ──
+    const trend = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(Date.parse(today) - i*86400_000).toISOString().slice(0,10);
+      const ds = dayOf(d), dp = plansOf(d);
+      const o = calcOEE(ds), pv = calcPlanVsActual(dp, ds);
+      trend.push({ date: d, oee: o.oee, completion: pv.completion, ok: o.okQty, hasData: ds.length>0 });
+    }
+
+    res.json({
+      date: today,
+      overall: {
+        oee: oeeT.oee, availability: oeeT.availability, performance: oeeT.performanceCapped,
+        quality: oeeT.quality, plan: pvaT.planTotal, actual: pvaT.actualTotal,
+        completion: pvaT.completion, sar: sarT.sarPct, dle: labT.dle,
+        entryCoveragePct: labT.entryCoveragePct,
+        unplannedDt: dtT.unplannedMin, plannedDt: dtT.plannedMin,
+        defects: oeeT.totalQty - oeeT.okQty, okQty: oeeT.okQty,
+      },
+      byLine, topDowntime, topDefects, trend,
+    });
+  } catch(e){next(e);}
+});
+
 module.exports = router;

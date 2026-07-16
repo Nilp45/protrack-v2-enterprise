@@ -141,6 +141,17 @@
       </section>
 
       <!-- ══ SUPERVISOR: Dashboard ══ -->
+      <!-- ═══ SUPERVISOR: PLANT HEAD LIVE VIEW ═══ -->
+      <section id="sup-plant" class="page">
+        <div class="page-hdr">
+          <div><h1>Plant Head — Live</h1><p>Whole-plant status at a glance. Auto-refreshes every minute — ideal for a wall screen.</p></div>
+          <div class="page-hdr__actions">
+            <input id="ph-date" type="date" class="field__input" style="max-width:160px" data-onchange="PlantHead.render()">
+          </div>
+        </div>
+        <div id="planthead-output"><div class="alert">Loading…</div></div>
+      </section>
+
       <section id="sup-dash" class="page">
         <div class="page-hdr">
           <div><h1>Dashboard</h1><p>Live cross-line production status.</p></div>
@@ -289,6 +300,7 @@
 <script src="/js/modules/operator.js"></script>
 <script src="/js/modules/plan.js"></script>
 <script src="/js/modules/dashboard.js"></script>
+<script src="/js/modules/planthead.js"></script>
 <script src="/js/modules/reports.js"></script>
 <script src="/js/modules/pmr.js"></script>
 <script src="/js/modules/excelExport.js"></script>

@@ -9,7 +9,7 @@
 const NAVS = {
   operator:   [['op-entry',   '🏭 Production Entry'], ['op-view',    '📋 Shift View']],
   ppc:        [['ppc-plan',   '📅 Plan Upload'],       ['ppc-view',   '🔍 Plan View']],
-  supervisor: [['sup-dash',   '📊 Dashboard'],         ['sup-reports','📈 Reports'],   ['sup-prod', '📄 PMR']],
+  supervisor: [['sup-plant',  '🏭 Plant Head'],        ['sup-dash',   '📊 Dashboard'],['sup-reports','📈 Reports'],   ['sup-prod', '📄 PMR']],
   admin:      [['adm-master', '⚙ Master Data'],       ['adm-slots',  '🕐 Shift Slots'],['adm-dt','🔴 DT Categories'],['adm-defcat','🔴 Defect Cats'],['adm-audit','🗂 Audit/DB'],['adm-import','⬆ Import JSON'],['adm-users','👤 Users']],
 };
 
@@ -20,6 +20,7 @@ const PAGE_RENDER_MAP = {
   'ppc-plan':    () => { Plan.render(); },
   'ppc-view':    () => Plan.view(),
   'sup-dash':    () => Dash.render(),
+  'sup-plant':   () => PlantHead.render(),
   'sup-reports': () => Reports.show('plan'),
   'sup-prod':    () => PMR.render(),
   'adm-master':  () => Admin.render(),
