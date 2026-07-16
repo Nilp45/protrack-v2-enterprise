@@ -6,10 +6,10 @@
 const { AuditEvent } = require('../models');
 
 // ─── Audit Logger ─────────────────────────────────────
-async function auditLog(act, detail, userRole = 'system') {
+async function auditLog(act, detail, userRole = 'system', username = null) {
   try {
     const max = parseInt(process.env.AUDIT_LOG_MAX || '500', 10);
-    await AuditEvent.create({ act, detail: String(detail || ''), userRole, ts: new Date() });
+    await AuditEvent.create({ act, detail: String(detail || ''), userRole, username, ts: new Date() });
     // Trim if over cap
     const count = await AuditEvent.count();
     if (count > max) {

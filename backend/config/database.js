@@ -71,32 +71,15 @@ if (adapter === 'sqlite') {
 
 } else if (adapter === 'postgres') {
   sequelize = new Sequelize({
-    dialect: 'postgres',
-    host: process.env.PG_HOST || 'localhost',
-    port: parseInt(process.env.PG_PORT || '5432', 10),
+    dialect:  'postgres',
+    host:     process.env.PG_HOST     || 'localhost',
+    port:     parseInt(process.env.PG_PORT || '5432', 10),
     database: process.env.PG_DATABASE || 'protrack',
-    username: process.env.PG_USER || 'protrack_user',
+    username: process.env.PG_USER     || 'protrack_user',
     password: process.env.PG_PASSWORD || '',
-
-    dialectOptions: {
-      ssl: {
-        require: true,
-        rejectUnauthorized: false
-      }
-    },
-
-    logging: false,
-    define: {
-      underscored: false,
-      timestamps: false
-    },
-
-    pool: {
-      max: 10,
-      min: 2,
-      acquire: 30000,
-      idle: 10000
-    }
+    logging:  false,
+    define:   { underscored: false, timestamps: false },
+    pool:     { max: 10, min: 2, acquire: 30000, idle: 10000 },
   });
 
 } else if (adapter === 'mssql') {

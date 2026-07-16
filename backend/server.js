@@ -169,6 +169,8 @@ async function boot() {
       { type: DataTypes.FLOAT, allowNull: false, defaultValue: 10 });
     await addColumnIfMissing('plant_settings', 'license_key',
       { type: DataTypes.TEXT, allowNull: true });
+    await addColumnIfMissing('audit_events', 'username',
+      { type: DataTypes.STRING(64), allowNull: true });
 
     console.log(`✅ Database synced [${process.env.DB_ADAPTER || 'sqlite'}]`);
 

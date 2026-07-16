@@ -172,6 +172,7 @@ const DowntimeEvent = sequelize.define('DowntimeEvent', {
  * AuditEvent — immutable audit log
  */
 const AuditEvent = sequelize.define('AuditEvent', {
+  username:  { type: DataTypes.STRING(64), allowNull: true },
   id:        { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   ts:        { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
   act:       { type: DataTypes.STRING, allowNull: false, comment: 'e.g. SAVE_ENTRY, CSV_PLAN' },

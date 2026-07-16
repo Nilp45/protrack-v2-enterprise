@@ -94,3 +94,4 @@ const Users = (() => {
 
   return { render, create, setRole, toggle, resetPw };
 })();
+window.Users = Users;

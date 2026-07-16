@@ -53,7 +53,7 @@ router.post('/clear-production', requireAdmin, async (req,res,next)=>{
     counts.slots          = await ProductionSlot.destroy({where:{}});
     if (clearPlans)  counts.plans = await Plan.destroy({where:{}});
     if (clearAudit)  counts.audit = await AuditEvent.destroy({where:{}});
-    await auditLog('CLEAR_PRODUCTION',JSON.stringify(counts),'admin');
+    await auditLog('CLEAR_PRODUCTION',JSON.stringify(counts), req.user?.role || 'admin', req.user?.username);
     res.json({ok:true,cleared:counts});
   } catch(e){next(e);}
 });
@@ -146,7 +146,7 @@ router.post('/import-json', requireAdmin, async (req,res,next)=>{
       }
     }
 
-    await auditLog('IMPORT_JSON',JSON.stringify(report.created),'admin');
+    await auditLog('IMPORT_JSON',JSON.stringify(report.created), req.user?.role || 'admin', req.user?.username);
     res.json({ok:true,report});
   } catch(e){next(e);}
 });

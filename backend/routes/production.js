@@ -50,7 +50,7 @@ router.post('/plans/save', async (req,res,next)=>{
     await Plan.destroy({where:{date,lineId}});
     const rows=plans.map(p=>({id:p.id||uid('pl'),date,lineId,productId:p.productId,sequence:num(p.sequence,1),plannedQty:num(p.plannedQty)}));
     await Plan.bulkCreate(rows);
-    await auditLog('SAVE_PLAN',`${date} ${lineId} ${rows.length} rows`,'ppc');
+    await auditLog('SAVE_PLAN',`${date} ${lineId} ${rows.length} rows`, req.user?.role || 'ppc', req.user?.username);
     res.json({ok:true,count:rows.length});
   } catch(e){next(e);}
 });
@@ -81,7 +81,7 @@ router.post('/plans', async (req,res,next)=>{
     const clash = await sequenceTaken(date, lineId, seq);
     if (clash) return res.status(409).json({error:`Sequence ${seq} is already used on this line for ${date} (${clash.productId}). Each sequence number must be unique per day per line.`});
     const row=await Plan.create({id:uid('pl'),date,lineId,productId,sequence:seq,plannedQty:num(plannedQty)});
-    await auditLog('ADD_PLAN',`${date} ${lineId} seq ${seq}`,'ppc');
+    await auditLog('ADD_PLAN',`${date} ${lineId} seq ${seq}`, req.user?.role || 'ppc', req.user?.username);
     res.status(201).json(row);
   } catch(e){next(e);}
 });
@@ -101,7 +101,7 @@ router.patch('/plans/:id', async (req,res,next)=>{
     row.sequence = seq;
     if (plannedQty!==undefined) row.plannedQty = num(plannedQty, row.plannedQty);
     await row.save();
-    await auditLog('EDIT_PLAN',`${row.date} ${row.lineId} seq ${row.sequence} qty ${row.plannedQty}`,'ppc');
+    await auditLog('EDIT_PLAN',`${row.date} ${row.lineId} seq ${row.sequence} qty ${row.plannedQty}`, req.user?.role || 'ppc', req.user?.username);
     res.json(row);
   } catch(e){next(e);}
 });
@@ -127,11 +127,29 @@ router.post('/plans/csv-import', async (req,res,next)=>{
     }
     const dup = findDupSeq(rows);
     if (dup!==null) return res.status(400).json({error:`CSV contains duplicate sequence ${dup} within the same day and line — each sequence number must be unique per day per line. Nothing was imported.`});
+
+    // ── Manual-plan protection: importing a day+line REPLACES that day's
+    //    plan, so if rows already exist (e.g. entered manually by PPC),
+    //    require an explicit confirmation instead of overwriting silently.
+    if (!req.body.replace) {
+      const conflicts = [];
+      for (const g of Object.values(groups)) {
+        const n = await Plan.count({ where: { date: g.date, lineId: g.lineId } });
+        if (n > 0) conflicts.push({ date: g.date, lineId: g.lineId, existingRows: n });
+      }
+      if (conflicts.length) {
+        return res.status(409).json({
+          code: 'PLAN_EXISTS',
+          conflicts,
+          error: 'Plans already exist for some day/line combinations in this CSV. Confirm to replace them.',
+        });
+      }
+    }
     for (const g of Object.values(groups)){
       await Plan.destroy({where:{date:g.date,lineId:g.lineId}});
       await Plan.bulkCreate(g.rows.map(r=>({id:uid('pl'),date:r.date,lineId:r.lineId,productId:r.productId,sequence:num(r.sequence,1),plannedQty:num(r.plannedQty)})));
     }
-    await auditLog('CSV_PLAN',`${rows.length} rows`,'ppc');
+    await auditLog('CSV_PLAN',`${rows.length} rows`, req.user?.role || 'ppc', req.user?.username);
     res.json({ok:true,total:rows.length,groups:Object.keys(groups).length});
   } catch(e){next(e);}
 });
@@ -150,6 +168,25 @@ router.get('/slots', async (req,res,next)=>{
 
 router.post('/save-slot', async (req,res,next)=>{
   try {
+    // ── Validate EVERYTHING before writing anything, so a rejected save
+    //    never leaves a half-saved (phantom) slot behind ──
+    const _dts = Array.isArray(req.body.downtimes) ? req.body.downtimes : [];
+    const _slotCap = num(req.body.availableTime, 60);
+    const cleanedDowntimes = [];
+    for (const d of _dts) {
+      const st = d.startTime||d.start||'', en = d.endTime||d.end||'';
+      let mins = num(d.minutes);
+      if (st && en) {
+        const parse = t => { const [h,m]=String(t).split(':').map(Number); return (h||0)*60+(m||0); };
+        let derived = parse(en) - parse(st);
+        if (derived < 0) derived += 1440;
+        mins = derived;
+      }
+      if (mins <= 0) return res.status(400).json({ error: `Downtime "${d.category}" has no duration — enter minutes or valid start/end times.` });
+      if (mins > _slotCap) return res.status(400).json({ error: `Downtime "${d.category}" (${mins} min) exceeds the slot's available time (${_slotCap} min).` });
+      cleanedDowntimes.push({ id:d.id||uid('dt'), category:d.category, startTime:st, endTime:en, minutes:mins, remark:d.remark||'' });
+    }
+
     const {date,lineId,shiftCode,timeSlot,availableTime,plannedSetupTime,deployedMp,remark,entries,downtimes}=req.body;
     if (!date||!lineId||!shiftCode||!timeSlot)
       return res.status(400).json({error:'date, lineId, shiftCode, timeSlot required'});
@@ -168,27 +205,9 @@ router.post('/save-slot', async (req,res,next)=>{
       await SlotItem.bulkCreate(entries.map(e=>({slotId:slot.id,productId:e.productId,pnSnap:e.pnSnap||'',nameSnap:e.nameSnap||'',sequence:num(e.sequence,1),planQty:num(e.planQty),hourlyPlanQty:num(e.hourlyPlanQty),actualOk:num(e.actualOk),actualNotOk:num(e.actualNotOk),ctSnap:num(e.ctSnap,1),pitchSnap:num(e.pitchSnap,1),revisionSnap:e.revisionSnap||'R0',isUnplanned:!!e.isUnplanned,nokRemark:e.nokRemark||null})));
     }
     if (Array.isArray(downtimes)&&downtimes.length){
-      // Validate downtime: derive minutes from start/end when both are
-      // given (they win over the typed figure), and cap each event at the
-      // slot's available minutes so availability can never go negative.
-      const slotCap = num(availableTime, 60);
-      const cleaned = [];
-      for (const d of downtimes) {
-        const st = d.startTime||d.start||'', en = d.endTime||d.end||'';
-        let mins = num(d.minutes);
-        if (st && en) {
-          const parse = t => { const [h,m]=String(t).split(':').map(Number); return (h||0)*60+(m||0); };
-          let derived = parse(en) - parse(st);
-          if (derived < 0) derived += 1440;
-          mins = derived;
-        }
-        if (mins <= 0) return res.status(400).json({ error: `Downtime "${d.category}" has no duration — enter minutes or valid start/end times.` });
-        if (mins > slotCap) return res.status(400).json({ error: `Downtime "${d.category}" (${mins} min) exceeds the slot's available time (${slotCap} min).` });
-        cleaned.push({ id:d.id||uid('dt'), slotId:slot.id, category:d.category, startTime:st, endTime:en, minutes:mins, remark:d.remark||'' });
-      }
-      await DowntimeEvent.bulkCreate(cleaned);
+      await DowntimeEvent.bulkCreate(cleanedDowntimes.map(d=>({ ...d, slotId: slot.id })));
     }
-    await auditLog('SAVE_ENTRY',`${date} ${shiftCode} ${lineId} ${timeSlot}`,'operator');
+    await auditLog('SAVE_ENTRY',`${date} ${shiftCode} ${lineId} ${timeSlot}`, req.user?.role || 'operator', req.user?.username);
     const saved=await fetchSlots({id:slot.id});
     res.json({ok:true,slot:saved[0]||null});
   } catch(e){next(e);}
@@ -213,9 +232,14 @@ router.get('/plan-allocation', async (req,res,next)=>{
 
 router.get('/shift-view', async (req,res,next)=>{
   try {
-    const {date,lineId}=req.query;
-    if (!date) return res.status(400).json({error:'date required'});
-    const where={date}; if (lineId) where.lineId=lineId;
+    const {date,from,to,lineId,shiftCode}=req.query;
+    if (!date && !from) return res.status(400).json({error:'date or from required'});
+    const where={};
+    if (from && to)      where.date = { [Op.between]: [from, to] };
+    else if (from)       where.date = { [Op.gte]: from };
+    else                 where.date = date;
+    if (lineId)    where.lineId    = lineId;
+    if (shiftCode) where.shiftCode = shiftCode;
     res.json(await fetchSlots(where));
   } catch(e){next(e);}
 });
@@ -232,7 +256,7 @@ router.put('/downtime/:id', async (req,res,next)=>{
     if (minutes!==undefined)   dt.minutes  =num(minutes);
     if (remark!==undefined)    dt.remark   =remark;
     dt.editedAt=new Date(); await dt.save();
-    await auditLog('EDIT_DOWNTIME',`${dt.slot?.date} ${dt.category}`,'operator');
+    await auditLog('EDIT_DOWNTIME',`${dt.slot?.date} ${dt.category}`, req.user?.role || 'operator', req.user?.username);
     res.json(dt);
   } catch(e){next(e);}
 });
@@ -243,7 +267,7 @@ router.delete('/downtime/:id', async (req,res,next)=>{
     if (!dt) return res.status(404).json({error:'Downtime not found'});
     if (!sameDayEditable(dt.slot?.date)) return res.status(400).json({error:'Downtime can only be deleted on the current day.'});
     await dt.destroy();
-    await auditLog('DELETE_DOWNTIME',`${dt.slot?.date} ${dt.category}`,'operator');
+    await auditLog('DELETE_DOWNTIME',`${dt.slot?.date} ${dt.category}`, req.user?.role || 'operator', req.user?.username);
     res.json({ok:true});
   } catch(e){next(e);}
 });

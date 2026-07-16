@@ -60,11 +60,11 @@ router.post('/auth/login',
       const deny = () => res.status(401).json({ error: 'Invalid username or password' });
 
       if (!user || !user.isActive) {
-        auditLog('AUTH_LOGIN_FAIL', `user=${username} ip=${req.ip}`, 'anonymous');
+        auditLog('AUTH_LOGIN_FAIL', `ip=${req.ip}`, 'anonymous', username);
         return deny();
       }
       if (user.lockedUntil && user.lockedUntil > new Date()) {
-        auditLog('AUTH_LOGIN_LOCKED', `user=${username} ip=${req.ip}`, user.role);
+        auditLog('AUTH_LOGIN_LOCKED', `ip=${req.ip}`, user.role, username);
         return res.status(423).json({ error: 'Account temporarily locked. Try again later.' });
       }
       if (!(await bcrypt.compare(password, user.passwordHash))) {
@@ -72,10 +72,10 @@ router.post('/auth/login',
         if (user.failedLogins >= cfg.maxFailedLogins) {
           user.lockedUntil = new Date(Date.now() + cfg.lockoutMinutes * 60_000);
           user.failedLogins = 0;
-          auditLog('AUTH_LOCKOUT', `user=${username} locked ${cfg.lockoutMinutes}min ip=${req.ip}`, user.role);
+          auditLog('AUTH_LOCKOUT', `locked ${cfg.lockoutMinutes}min ip=${req.ip}`, user.role, username);
         }
         await user.save();
-        auditLog('AUTH_LOGIN_FAIL', `user=${username} ip=${req.ip}`, user.role);
+        auditLog('AUTH_LOGIN_FAIL', `ip=${req.ip}`, user.role, username);
         return deny();
       }
 
@@ -88,7 +88,7 @@ router.post('/auth/login',
       const { raw } = await svc.issueRefreshToken(user, req);
       res.cookie(COOKIE, raw, cookieOpts());
 
-      auditLog('AUTH_LOGIN', `user=${username} ip=${req.ip}`, user.role);
+      auditLog('AUTH_LOGIN', `ip=${req.ip}`, user.role, username);
       res.json(sessionPayload(user, accessToken));
     } catch (e) { next(e); }
   });
@@ -115,7 +115,7 @@ router.post('/auth/refresh', sameOriginOnly, async (req, res, next) => {
       res.cookie(COOKIE, newRefreshRaw, cookieOpts());
       res.json(sessionPayload(user, accessToken));
     } catch (e) {
-      if (e.code === 'RT_REUSE') auditLog('AUTH_TOKEN_REUSE', `userId=${e.userId} ip=${req.ip} — session family revoked`, 'system');
+      if (e.code === 'RT_REUSE') auditLog('AUTH_TOKEN_REUSE', `userId=${e.userId} ip=${req.ip} — session family revoked`, 'system', null);
       res.clearCookie(COOKIE, { path: '/api/auth' });
       return res.status(401).json({ error: 'Session expired, please sign in again' });
     }
@@ -152,7 +152,7 @@ router.post('/auth/change-password',
       req.user.tokenVersion += 1;
       await req.user.save();
       await svc.revokeAllForUser(req.user.id);
-      auditLog('AUTH_PASSWORD_CHANGE', `user=${req.user.username}`, req.user.role);
+      auditLog('AUTH_PASSWORD_CHANGE', '', req.user.role, req.user.username);
       res.json({ ok: true, message: 'Password changed. Please sign in again.' });
     } catch (e) { next(e); }
   });
@@ -185,7 +185,7 @@ router.post('/users', ...manage,
         username, fullName, email: email || null, role,
         passwordHash: await hashPassword(password),
       });
-      auditLog('USER_CREATE', `created=${username} role=${role} by=${req.user.username}`, req.user.role);
+      auditLog('USER_CREATE', `created=${username} role=${role}`, req.user.role, req.user.username);
       res.status(201).json({ user: user.toSafeJSON() });
     } catch (e) { next(e); }
   });
@@ -233,7 +233,7 @@ router.put('/users/:id', ...manage,
         await svc.revokeAllForUser(user.id);
       }
       await user.save();
-      auditLog('USER_UPDATE', `target=${user.username} fields=${Object.keys(req.body).join(',')} by=${req.user.username}`, req.user.role);
+      auditLog('USER_UPDATE', `target=${user.username} fields=${Object.keys(req.body).join(',')}`, req.user.role, req.user.username);
       res.json({ user: user.toSafeJSON() });
     } catch (e) { next(e); }
   });

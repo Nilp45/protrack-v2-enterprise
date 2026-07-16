@@ -34,7 +34,7 @@ router.put('/settings', requireAdmin, async (req,res,next)=>{
       s.sarTolerancePct=t;
     }
     await s.save();
-    await auditLog('UPDATE_SETTINGS',`plantName=${s.plantName}`,'admin');
+    await auditLog('UPDATE_SETTINGS',`plantName=${s.plantName}`, req.user?.role || 'admin', req.user?.username);
     res.json({ok:true,plantName:s.plantName});
   } catch(e){next(e);}
 });
@@ -49,7 +49,7 @@ router.post('/fractals', requireAdmin, async (req,res,next)=>{
     const {name,isActive=true}=req.body;
     if (!name) return res.status(400).json({error:'name required'});
     const row=await Fractal.create({id:uid('f'),name,isActive});
-    await auditLog('CREATE_FRACTAL',name,'admin');
+    await auditLog('CREATE_FRACTAL',name, req.user?.role || 'admin', req.user?.username);
     res.status(201).json(row);
   } catch(e){next(e);}
 });
@@ -84,7 +84,7 @@ router.post('/lines', requireAdmin, async (req,res,next)=>{
     const {id,fractalId,name,isActive=true}=req.body;
     if (!name) return res.status(400).json({error:'name required'});
     const row=await ProductionLine.create({id:id||uid('l'),fractalId,name,isActive});
-    await auditLog('CREATE_LINE',name,'admin');
+    await auditLog('CREATE_LINE',name, req.user?.role || 'admin', req.user?.username);
     res.status(201).json(row);
   } catch(e){next(e);}
 });
@@ -133,7 +133,7 @@ router.post('/products', requireAdmin, async (req,res,next)=>{
     if (!partNumber) return res.status(400).json({error:'partNumber required'});
     const prod=await Product.create({id:uid('p'),partNumber,name:name||partNumber,ct,pitchTime,maxManpower,isActive});
     await ProductRevision.create({productId:prod.id,rev:'R0',effectiveFrom:today(),ct,pitchTime,maxManpower,reason:'Initial',changedAt:new Date()});
-    await auditLog('CREATE_PRODUCT',partNumber,'admin');
+    await auditLog('CREATE_PRODUCT',partNumber, req.user?.role || 'admin', req.user?.username);
     const out=await Product.findByPk(prod.id,{include:[{model:ProductRevision,as:'revisions'}]});
     res.status(201).json(out);
   } catch(e){next(e);}
@@ -156,7 +156,7 @@ router.put('/products/:id', requireAdmin, async (req,res,next)=>{
       const revCount=plain.revisions?plain.revisions.length:0;
       await ProductRevision.create({productId:prod.id,rev:`R${revCount}`,effectiveFrom:effectiveFrom||today(),ct:newCt,pitchTime:newPitch,maxManpower:newMp,reason:reason||'Admin update',changedAt:new Date()});
       prod.ct=newCt; prod.pitchTime=newPitch; prod.maxManpower=newMp;
-      await auditLog('REVISE_PRODUCT',`${prod.partNumber} R${revCount}`,'admin');
+      await auditLog('REVISE_PRODUCT',`${prod.partNumber} R${revCount}`, req.user?.role || 'admin', req.user?.username);
     }
     await prod.save();
     const out=await Product.findByPk(prod.id,{include:[{model:ProductRevision,as:'revisions'}]});
@@ -182,10 +182,15 @@ router.post('/products/bulk-import', requireAdmin, async (req,res,next)=>{
           await ProductRevision.create({productId:prod.id,rev:`R${plain.revisions.length}`,effectiveFrom:r.effectiveFrom||today(),ct:Number(r.ct),pitchTime:Number(r.pitchTime||r.ct),maxManpower:Number(r.maxManpower),reason:r.reason||'CSV import',changedAt:new Date()});
           await prod.update({ct:Number(r.ct),pitchTime:Number(r.pitchTime||r.ct),maxManpower:Number(r.maxManpower),name:r.name||prod.name});
           revised++;
-        } else { skipped++; }
+        } else {
+          // No CT/pitch/MP change → no revision, but still honour a
+          // name correction from the CSV instead of silently skipping it.
+          if (r.name && r.name !== prod.name) { await prod.update({ name: r.name }); revised++; }
+          else skipped++;
+        }
       }
     }
-    await auditLog('CSV_PRODUCTS',`created=${created} revised=${revised} skipped=${skipped}`,'admin');
+    await auditLog('CSV_PRODUCTS',`created=${created} revised=${revised} skipped=${skipped}`, req.user?.role || 'admin', req.user?.username);
     res.json({ok:true,created,revised,skipped,total:rows.length});
   } catch(e){next(e);}
 });
@@ -265,7 +270,7 @@ router.post('/shift-intervals/bulk-save', requireAdmin, async (req,res,next)=>{
     if (!shiftCode||!Array.isArray(intervals)) return res.status(400).json({error:'shiftCode and intervals[] required'});
     await ShiftInterval.destroy({where:{shiftCode}});
     const created=await ShiftInterval.bulkCreate(intervals.map(iv=>({id:iv.id||uid('s'),shiftCode,startTime:iv.startTime,endTime:iv.endTime,intervalType:iv.intervalType,remark:iv.remark||''})));
-    await auditLog('SAVE_SLOTS',`Shift ${shiftCode}: ${created.length}`,'admin');
+    await auditLog('SAVE_SLOTS',`Shift ${shiftCode}: ${created.length}`, req.user?.role || 'admin', req.user?.username);
     res.json({ok:true,count:created.length});
   } catch(e){next(e);}
 });

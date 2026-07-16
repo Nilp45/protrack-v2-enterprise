@@ -90,16 +90,30 @@ const Plan = (() => {
     r.readAsText(f);
   }
 
-  async function commitCSV() {
+  async function commitCSV(replace = false) {
     if (!_csvDraft.length) { Toast.err('No CSV data to import.'); return; }
     try {
-      const r = await API.ProductionAPI.csvImportPlans(_csvDraft);
+      const r = await API.ProductionAPI.csvImportPlans(_csvDraft, replace);
       Toast.ok(`Plan imported: ${r.total} rows, ${r.groups} date-line groups.`);
       _csvDraft = [];
       $('plan-csv-preview').innerHTML = '';
       render();
       view();
     } catch(e) {
+      // Manual plans already exist for day/line combos in this CSV —
+      // never overwrite silently; show exactly what would be replaced.
+      if (e.code === 'PLAN_EXISTS') {
+        const list = (e.data.conflicts || [])
+          .map(c => `  • ${c.date}  ${AppState.lineName(c.lineId)}  (${c.existingRows} existing row${c.existingRows > 1 ? 's' : ''})`)
+          .join('\n');
+        const ok = confirm(
+          `Plans already exist for:\n\n${list}\n\n` +
+          `Importing will REPLACE the entire plan for these day/line combinations ` +
+          `(including manually entered rows).\n\nReplace them with the CSV?`);
+        if (ok) return commitCSV(true);
+        Toast.info('Import cancelled — existing plans kept.');
+        return;
+      }
       Toast.err('CSV import failed: ' + e.message);
     }
   }

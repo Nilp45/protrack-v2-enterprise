@@ -37,7 +37,10 @@ async function apiFetch(path, options = {}) {
       License.check().then(() => License.showLocked());
     }
     const msg = data.details ? `${data.error}: ${data.details.join('; ')}` : (data.error || `HTTP ${res.status}`);
-    throw new Error(msg);
+    const err = new Error(msg);
+    err.code = data.code;
+    err.data = data;
+    throw err;
   }
   return data;
 }
@@ -98,7 +101,7 @@ const ProductionAPI = {
   addPlan:         (body)         => apiFetch('/api/production/plans',          { method: 'POST', body: JSON.stringify(body) }),
   updatePlan:      (id, body)     => apiFetch(`/api/production/plans/${id}`,    { method: 'PATCH', body: JSON.stringify(body) }),
   deletePlan:      (id)           => apiFetch(`/api/production/plans/${id}`,    { method: 'DELETE' }),
-  csvImportPlans:  (rows)         => apiFetch('/api/production/plans/csv-import', { method: 'POST', body: JSON.stringify({ rows }) }),
+  csvImportPlans:  (rows, replace) => apiFetch('/api/production/plans/csv-import', { method: 'POST', body: JSON.stringify({ rows, replace: !!replace }) }),
 
   getSlots:        (params)       => apiFetch('/api/production/slots?'          + new URLSearchParams(cleanParams(params))),
   saveSlot:        (body)         => apiFetch('/api/production/save-slot',       { method: 'POST', body: JSON.stringify(body) }),

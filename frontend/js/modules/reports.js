@@ -403,8 +403,11 @@ const Reports = (() => {
   // ════════════════════════════════════════════════════════
   async function _notok(p) {
     const params = {};
-    if (p.from)   params.date   = p.from;
-    if (p.lineId) params.lineId = p.lineId;
+    if (p.from)      params.from      = p.from;
+    if (p.to)        params.to        = p.to;
+    if (p.date)      params.date      = p.date;
+    if (p.lineId)    params.lineId    = p.lineId;
+    if (p.shiftCode) params.shiftCode = p.shiftCode;
 
     // Fetch both shift view (for NOK details) and plan-vs-actual (for defect rate denominator)
     const [slots, pva] = await Promise.all([
@@ -427,14 +430,18 @@ const Reports = (() => {
       for (const item of (s.items||[])) {
         const ok  = num(item.actualOk);
         const breakdown = parseBreakdown(item.nokRemark);
-        const nok = breakdown.reduce((a,x)=>a+x.qty,0) || num(item.actualNotOk);
+        // The Not-OK FIELD is authoritative — every entered unit counts.
+        // Categorised qty comes from the Defects modal; any remainder the
+        // operator didn't classify shows explicitly as Unclassified so
+        // the report always accounts for 100% of Not-OK units.
+        const classified = breakdown.reduce((a,x)=>a+num(x.qty),0);
+        const nok = Math.max(num(item.actualNotOk), classified);
         totalOk += ok;
         if (nok<=0) continue;
 
         const lineName = AppState.lineName(s.lineId);
-        const cats = breakdown.length
-          ? breakdown
-          : [{ category:'(No category set)', qty:nok }];
+        const cats = [...breakdown];
+        if (nok > classified) cats.push({ category:'(Unclassified)', qty: nok - classified });
 
         for (const b of cats) {
           const row = {

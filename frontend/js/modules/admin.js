@@ -66,7 +66,7 @@ const Admin = (() => {
     return `<div class="card">
       <div class="card__title">Fractals (Production Groups)</div>
       <div class="form-row">
-        <div class="field"><label class="field__label">Name</label><input id="frac-name" type="text" class="field__input" placeholder="e.g. HVAC"></div>
+        <div class="field"><label class="field__label">Name</label><input id="frac-name" type="text" class="field__input" placeholder="Fractal name"></div>
         <button class="btn btn--success btn--sm" style="align-self:flex-end" data-onclick="Admin.addFractal()">+ Add</button>
       </div>
       <div class="tbl-wrap"><table>
@@ -111,8 +111,8 @@ const Admin = (() => {
     return `<div class="card">
       <div class="card__title">Production Lines</div>
       <div class="form-row">
-        <div class="field"><label class="field__label">ID (e.g. l2040)</label><input id="line-id" type="text" class="field__input" placeholder="l2040"></div>
-        <div class="field"><label class="field__label">Name</label><input id="line-name" type="text" class="field__input" placeholder="2040-MQB"></div>
+        <div class="field"><label class="field__label">Line ID</label><input id="line-id" type="text" class="field__input" placeholder="Line ID (short code)"></div>
+        <div class="field"><label class="field__label">Name</label><input id="line-name" type="text" class="field__input" placeholder="Line name"></div>
         <div class="field"><label class="field__label">Fractal</label><select id="line-fractal" class="field__select"><option value="">None</option>${fOpts}</select></div>
         <button class="btn btn--success btn--sm" style="align-self:flex-end" data-onclick="Admin.addLine()">+ Add</button>
       </div>
@@ -165,8 +165,8 @@ const Admin = (() => {
     return `<div class="card">
       <div class="card__title">Product Catalog</div>
       <div class="form-row">
-        <div class="field"><label class="field__label">Part Number</label><input id="prod-pn" type="text" class="field__input" placeholder="UW340001"></div>
-        <div class="field"><label class="field__label">Name</label><input id="prod-nm" type="text" class="field__input" placeholder="RHD CLIMA"></div>
+        <div class="field"><label class="field__label">Part Number</label><input id="prod-pn" type="text" class="field__input" placeholder="Part number"></div>
+        <div class="field"><label class="field__label">Name</label><input id="prod-nm" type="text" class="field__input" placeholder="Product name"></div>
         <div class="field field--sm"><label class="field__label">CT (min)</label><input id="prod-ct" type="number" min="1" value="1" class="field__input"></div>
         <div class="field field--sm"><label class="field__label">Pitch (min)</label><input id="prod-pt" type="number" min="1" value="1" class="field__input"></div>
         <div class="field field--sm"><label class="field__label">Max MP</label><input id="prod-mp" type="number" min="1" value="1" class="field__input"></div>
@@ -343,7 +343,7 @@ const Slots = (() => {
           <td><input type="time" value="${esc(s.startTime)}" class="field__input" data-onchange="Slots._update('${sh}','${s.id}','startTime',this.value)"></td>
           <td><input type="time" value="${esc(s.endTime)}" class="field__input" data-onchange="Slots._update('${sh}','${s.id}','endTime',this.value)"></td>
           <td>${slotMinutes(`${s.startTime}-${s.endTime}`)} min</td>
-          <td><input type="text" value="${esc(s.remark||'')}" class="field__input" data-onchange="Slots._update('${sh}','${s.id}','remark',this.value)" placeholder="e.g. Production"></td>
+          <td><input type="text" value="${esc(s.remark||'')}" class="field__input" data-onchange="Slots._update('${sh}','${s.id}','remark',this.value)" placeholder="Remark (optional)"></td>
           <td><button class="btn btn--danger btn--xs" data-onclick="Slots._toggle('${sh}','${s.id}')">${s._deleted?'Undo':'Remove'}</button></td>
         </tr>`).join('')}
       </table></div>`;
@@ -550,14 +550,15 @@ const DBX = (() => {
     try {
       const r = await API.AdminAPI.getAudit({ limit: 200, offset: 0 });
       box.innerHTML = `<div class="tbl-wrap"><table>
-        <tr><th>Timestamp</th><th>Action</th><th>Detail</th><th>Role</th></tr>
+        <tr><th>Timestamp</th><th>User</th><th>Action</th><th>Detail</th><th>Role</th></tr>
         ${(r.rows||[]).map(a=>`<tr>
           <td style="font-size:11px;white-space:nowrap">${esc(a.ts)}</td>
+          <td style="font-weight:700">${esc(a.username||'—')}</td>
           <td><b>${esc(a.act)}</b></td>
           <td>${esc(a.detail||'')}</td>
           <td>${esc(a.userRole||'')}</td>
         </tr>`).join('')}
-        ${!r.rows?.length?'<tr><td colspan="4" style="color:#64748b">No audit entries.</td></tr>':''}
+        ${!r.rows?.length?'<tr><td colspan="5" style="color:#64748b">No audit entries.</td></tr>':''}
       </table></div>`;
       $('audit-load-more-btn').style.display = r.total > 200 ? 'inline-flex' : 'none';
       _auditOffset = 200;
@@ -571,6 +572,7 @@ const DBX = (() => {
       const r = await API.AdminAPI.getAudit({ limit: 200, offset: _auditOffset });
       const newRows = (r.rows||[]).map(a=>`<tr>
         <td style="font-size:11px;white-space:nowrap">${esc(a.ts)}</td>
+        <td style="font-weight:700">${esc(a.username||'—')}</td>
         <td><b>${esc(a.act)}</b></td>
         <td>${esc(a.detail||'')}</td>
         <td>${esc(a.userRole||'')}</td>

@@ -80,7 +80,7 @@ router.post('/license/activate', authenticate, authorize('admin:manage'), async 
     s.licenseKey = String(key).trim();
     await s.save();
     clearCache();
-    auditLog('LICENSE_ACTIVATE', `id=${st.licenseId} client=${st.client} validTill=${st.validTill} by=${req.user.username}`, req.user.role);
+    auditLog('LICENSE_ACTIVATE', `id=${st.licenseId} client=${st.client} validTill=${st.validTill}`, req.user.role, req.user.username);
     res.json({ ok: true, status: st });
   } catch (e) { next(e); }
 });
