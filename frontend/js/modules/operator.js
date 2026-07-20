@@ -371,7 +371,7 @@ const Op = (() => {
           </div>
 
           ${planRows.map((p,i) => {
-            const savedItem = (saved?.items||[]).find(x=>x.productId===p.productId&&!x.isUnplanned);
+            const savedItem = (saved?.items||[]).find(x=>x.productId===p.productId&&num(x.sequence)===num(p.sequence)&&!x.isUnplanned);
             const prod = AppState.productById(p.productId);
             const breakdown = parseNokBreakdown(savedItem?.nokRemark||'');
             const brkTotal  = nokBreakdownTotal(breakdown);
@@ -533,7 +533,7 @@ const Op = (() => {
 
     // Planned rows — Not-OK comes from breakdown JSON, not the readonly field
     planRows.forEach((p, i) => {
-      const savedItem = (saved?.items||[]).find(x=>x.productId===p.productId&&!x.isUnplanned);
+      const savedItem = (saved?.items||[]).find(x=>x.productId===p.productId&&num(x.sequence)===num(p.sequence)&&!x.isUnplanned);
       const ok  = num(_sel(`q-${key}-${i}`)?.value, num(savedItem?.actualOk));
       const brk = parseNokBreakdown(_sel(`nkbrk-${key}-${i}`)?.value || savedItem?.nokRemark || '');
       const nok = nokBreakdownTotal(brk);

@@ -5,7 +5,7 @@
  * loudly if any formula drifts. Add cases here whenever a client reports
  * a number that looks wrong.
  */
-const { calcOEE, calcLabour, calcPlanVsActual } = require('../config/calcEngine');
+const { calcOEE, calcLabour, calcPlanVsActual, allocatePlansToSlots, revisionAt } = require('../config/calcEngine');
 const { calcSAR } = require('../config/sarEngine');
 
 let pass = 0, fail = 0;
@@ -143,6 +143,44 @@ console.log('SAR — unplanned production counts as N/N rows');
   check('PVA total = 130 (incl. UP)', pva.actualTotal, 130);
   check('PVA completion = 100%', pva.completion, 100);
   check('PVA UP row for ABC ×10', pva.rows.some(x=>x.unplanned && x.productId==='ABC' && x.actual===10), true);
+}
+
+// ═══ Hourly allocation — strict sequence order ══════════
+console.log('Allocation — sequences never jump ahead');
+{
+  // Plan: s1 ABC×20 (pitch 2), s2 asd×20 (1.5), s3 bcd×10 (1), s4 ABC×10 (2)
+  // Hour1 (60m): s1=20 (40m) + s2=13 (19.5m) → 0.5m left → s3 does NOT fit
+  //              → hour ENDS (old bug allocated s4 here).
+  // Hour2: s2 rest=7, s3=10, s4=10.
+  const pitches = { ABC: 2, asd: 1.5, bcd: 1 };
+  const plans = [
+    { productId:'ABC', sequence:1, plannedQty:20 },
+    { productId:'asd', sequence:2, plannedQty:20 },
+    { productId:'bcd', sequence:3, plannedQty:10 },
+    { productId:'ABC', sequence:4, plannedQty:10 },
+  ];
+  const slots = [ { timeSlot:'06:15-07:15', availableMinutes:60 },
+                  { timeSlot:'07:15-08:15', availableMinutes:60 } ];
+  const r = allocatePlansToSlots(plans, slots, pid => pitches[pid]);
+  const h1 = r['06:15-07:15'].map(x=>[x.sequence, x.hourlyQty]);
+  const h2 = r['07:15-08:15'].map(x=>[x.sequence, x.hourlyQty]);
+  check('hour1 = s1:20, s2:13 and NOTHING after', h1, [[1,20],[2,13]]);
+  check('hour2 = s2:7, s3:10, s4:10 in order', h2, [[2,7],[3,10],[4,10]]);
+  check('no sequence skipped ahead of an unfinished one',
+    h1.every(x=>x[0]<=2) && h2[0][0]===2, true);
+}
+
+// ═══ Revision selection — same-day corrections ══════════
+console.log('Revisions — highest number wins on a same-day tie');
+{
+  const product = { ct: 9, pitchTime: 9, maxManpower: 9, revisions: [
+    { rev:'R2', effectiveFrom:'2026-07-17', ct:2, pitchTime:1, maxManpower:2 },  // DB order scrambled on purpose
+    { rev:'R0', effectiveFrom:'2026-07-05', ct:2, pitchTime:1, maxManpower:2 },
+    { rev:'R1', effectiveFrom:'2026-07-17', ct:1, pitchTime:1, maxManpower:2 },
+  ]};
+  check('effective today = R2 (ct 2)', [revisionAt(product,'2026-07-17').rev, revisionAt(product,'2026-07-17').ct], ['R2',2]);
+  check('effective on 07-10 = R0',      revisionAt(product,'2026-07-10').rev, 'R0');
+  check('before all revisions = earliest (R0)', revisionAt(product,'2026-07-01').rev, 'R0');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

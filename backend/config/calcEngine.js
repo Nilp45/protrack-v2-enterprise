@@ -44,8 +44,12 @@ function revisionAt(product, date) {
       maxManpower: num(product.maxManpower),
     };
   }
+  // Sort by effective date, then by revision NUMBER — so when several
+  // revisions share one effective date (e.g. CT corrected twice in a
+  // day), the highest revision wins, matching what the admin last saved.
+  const revNum = r => { const m = String(r.rev || '').match(/\d+/); return m ? +m[0] : 0; };
   const sorted = revs.slice().sort((a, b) =>
-    String(a.effectiveFrom).localeCompare(String(b.effectiveFrom))
+    String(a.effectiveFrom).localeCompare(String(b.effectiveFrom)) || (revNum(a) - revNum(b))
   );
   let sel = sorted[0];
   const target = String(date || '').slice(0, 10);
@@ -72,9 +76,12 @@ function allocatePlansToSlots(plans, prodSlots, getPitch) {
     for (const p of remaining) {
       if (availMin <= 0) break;
       if (p.remaining <= 0) continue;
-      const pitch   = Math.max(1, num(getPitch(p.productId), 1));
+      const rawPitch = num(getPitch(p.productId), 0);
+      const pitch    = rawPitch > 0 ? rawPitch : 1;   // decimal pitches OK
       const possible = Math.floor(availMin / pitch);
-      if (possible <= 0) continue;
+      // Strict run order: if the NEXT sequence doesn't fit in this hour,
+      // the hour ends — later sequences must never jump ahead of it.
+      if (possible <= 0) break;
       const assign  = Math.min(possible, p.remaining);
       result[key].push({ ...p, hourlyQty: assign });
       p.remaining -= assign;

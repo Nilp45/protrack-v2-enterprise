@@ -238,7 +238,11 @@ const Admin = (() => {
     if (!box) return;
     try {
       const prod = await API.MasterAPI.getProduct(id);
-      const revs = (prod.revisions || []).slice().sort((a,b)=>String(b.effectiveFrom).localeCompare(String(a.effectiveFrom)));
+      // Newest first: by effective date, then revision number (same-day
+      // corrections show R2 above R1, matching the effective badge).
+      const rn = r => { const m = String(r.rev||'').match(/\d+/); return m ? +m[0] : 0; };
+      const revs = (prod.revisions || []).slice().sort((a,b)=>
+        String(b.effectiveFrom).localeCompare(String(a.effectiveFrom)) || (rn(b) - rn(a)));
       box.innerHTML = `<div class="alert alert--info" style="margin-top:8px">
         <b>Revision History: ${esc(prod.partNumber)}</b><br>
         <div class="tbl-wrap" style="margin-top:6px"><table>
