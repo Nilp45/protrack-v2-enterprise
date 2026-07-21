@@ -5,7 +5,7 @@
 const router = require('express').Router();
 const { Op }  = require('sequelize');
 const { ProductionSlot, SlotItem, DowntimeEvent, Plan, ProductionLine, Fractal, Product, ProductRevision, ShiftInterval, DowntimeCategory, PlantSettings } = require('../models');
-const { calcOEE, calcLabour, calcDowntimePareto, calcPlanVsActual, slotMinutes, num } = require('../config/calcEngine');
+const { calcOEE, calcLabour, sumLabour, calcDowntimePareto, calcPlanVsActual, slotMinutes, num } = require('../config/calcEngine');
 const { calcSAR } = require('../config/sarEngine');
 const { validate, F } = require('../middleware/validate');
 
@@ -160,7 +160,7 @@ router.get('/labour', ...guarded, async (req,res,next) => {
       return { lineId:lid, lineName:lineMap[lid]?.name||lid, fractal:lineMap[lid]?.fractal||'',
                ...calcLabour(ls, totalBlueprintMin(ls, shiftMinMap)) };
     });
-    res.json({ overall: calcLabour(slots, totalBlueprintMin(slots, shiftMinMap)), byLine });
+    res.json({ overall: sumLabour(byLine), byLine });
   } catch(e){next(e);}
 });
 
@@ -313,7 +313,7 @@ router.get('/pmr', ...guarded, async (req,res,next) => {
       },
       overall: {
         oee:     calcOEE(slots),
-        labour:  calcLabour(slots, totalBlueprintMin(slots, shiftMinMap)),
+        labour:  sumLabour(groups.map(g => g.labour)),
         pva:     calcPlanVsActual(plans.map(p=>p.toJSON()), daySlots),
         downtime: calcDowntimePareto(slots),
       },

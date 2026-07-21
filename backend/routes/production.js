@@ -225,8 +225,47 @@ router.get('/plan-allocation', async (req,res,next)=>{
     const products=await Product.findAll({where:{id:productIds},include:[{model:ProductRevision,as:'revisions'}]});
     const pitchMap={};
     for (const p of products){ const rev=revisionAt(p.toJSON(),date); pitchMap[p.id]=num(rev.pitchTime,1); }
-    const allocation=allocatePlansToSlots(plans.map(p=>p.toJSON()),prodSlots,id=>pitchMap[id]||1);
-    res.json({plans:plans.map(p=>p.toJSON()),allocation,prodSlots});
+
+    // ── Option A: plans are per DAY, so the hourly plan shown to THIS
+    //    shift must be what REMAINS after earlier shifts already produced.
+    //    "Earlier" = shifts whose blueprint starts before this shift's.
+    //    Only the plan quantity fed to the allocator is reduced; saved
+    //    production and day-level reports are untouched.
+    const parse = t => { const [h,m]=String(t).split(':').map(Number); return (h||0)*60+(m||0); };
+    const earlierShiftCodes = [];
+    {
+      const allIvs = await ShiftInterval.findAll({ where:{ intervalType:'PROD' }, order:[['startTime','ASC']] });
+      const startByShift = {};
+      for (const iv of allIvs) {
+        const st = parse(iv.startTime);
+        if (startByShift[iv.shiftCode] === undefined || st < startByShift[iv.shiftCode]) startByShift[iv.shiftCode] = st;
+      }
+      const thisStartMin = startByShift[shiftCode];   // this shift's own earliest PROD start
+      if (thisStartMin !== undefined) {
+        for (const [code, st] of Object.entries(startByShift)) {
+          if (code !== shiftCode && st < thisStartMin) earlierShiftCodes.push(code);
+        }
+      }
+    }
+    // Quantity already OK-produced per (product|sequence) in earlier shifts today
+    const producedEarlier = {};
+    if (earlierShiftCodes.length) {
+      const priorSlots = await fetchSlots({ date, lineId, shiftCode: { [Op.in]: earlierShiftCodes } });
+      for (const sl of priorSlots) for (const it of (sl.items||[])) {
+        const k = `${it.productId}|${num(it.sequence)}`;
+        producedEarlier[k] = (producedEarlier[k]||0) + num(it.actualOk);
+      }
+    }
+    // Reduce each plan row by what earlier shifts already made of it
+    const remainingPlans = plans.map(p=>{
+      const j = p.toJSON();
+      const done = producedEarlier[`${j.productId}|${num(j.sequence)}`] || 0;
+      return { ...j, plannedQty: Math.max(0, num(j.plannedQty) - done), _fullPlannedQty: num(j.plannedQty), _producedEarlier: done };
+    });
+
+    const allocation=allocatePlansToSlots(remainingPlans,prodSlots,id=>pitchMap[id]||1);
+    res.json({ plans:remainingPlans, allocation, prodSlots,
+               priorShiftAdjusted: earlierShiftCodes.length>0 });
   } catch(e){next(e);}
 });
 

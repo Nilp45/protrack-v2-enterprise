@@ -144,7 +144,7 @@ ${sheets}
 
   // ── 1. Plan vs Actual ─────────────────────────────────
   async function _xlPlan(p) {
-    const d = await API.ReportsAPI.planVsActual(p);
+    const d = await Reports.getData('plan', p);
     const rows = d.rows||[];
     let body = '';
     // Title
@@ -188,7 +188,7 @@ ${sheets}
 
   // ── 2. Manpower ───────────────────────────────────────
   async function _xlMP(p) {
-    const d  = await API.ReportsAPI.labour(p);
+    const d  = await Reports.getData('mp', p);
     const ov = d.overall||{};
     const rows= d.byLine||[];
     let body = '';
@@ -218,7 +218,7 @@ ${sheets}
 
   // ── 3. DLE ────────────────────────────────────────────
   async function _xlDLE(p) {
-    const d  = await API.ReportsAPI.labour(p);
+    const d  = await Reports.getData('dle', p);
     const ov = d.overall||{};
     const rows= d.byLine||[];
     const denom = Math.round(ov.netAvail * ov.actualMP);
@@ -257,7 +257,7 @@ ${sheets}
 
   // ── 4. OEE ────────────────────────────────────────────
   async function _xlOEE(p) {
-    const d  = await API.ReportsAPI.oee(p);
+    const d  = await Reports.getData('oee', p);
     const ov = d.overall||{};
     const rows= d.byLine||[];
     let body = '';
@@ -299,7 +299,7 @@ ${sheets}
 
   // ── 5. RSF ────────────────────────────────────────────
   async function _xlRSF(p) {
-    const d    = await API.ReportsAPI.rsf(p);
+    const d    = await Reports.getData('rsf', p);
     const rows = d.rows||[];
     let body = '';
     body += _row(_cell('RSF — RIGHT SEQUENCE FILL','title',9));
@@ -331,7 +331,7 @@ ${sheets}
 
   // ── 6. Downtime Pareto ────────────────────────────────
   async function _xlDT(p) {
-    const d      = await API.ReportsAPI.downtime(p);
+    const d      = await Reports.getData('dt', p);
     const pareto = d.rows||[];
     const events = d.events||[];
     let body = '';
@@ -378,10 +378,8 @@ ${sheets}
 
   // ── 7. Not-OK Defect Report ───────────────────────────
   async function _xlNotOK(p) {
-    const params={};
-    if(p.from)   params.date  =p.from;
-    if(p.lineId) params.lineId=p.lineId;
-    const slots=await API.ProductionAPI.getShiftView(params).catch(()=>[]);
+    // Same fetch (and same cached data) as the on-screen report.
+    const [slots] = await Reports.getData('notok', p);
 
     function parseBreakdown(raw){
       if(!raw)return[];
@@ -396,10 +394,15 @@ ${sheets}
       for(const item of(s.items||[])){
         const ok=num(item.actualOk);
         const bd=parseBreakdown(item.nokRemark);
-        const nok=bd.reduce((a,x)=>a+x.qty,0)||num(item.actualNotOk);
+        // The Not-OK FIELD is authoritative — classified categories on
+        // top, any remainder shows as (Unclassified) so the export always
+        // accounts for 100% of Not-OK units (matches the on-screen report).
+        const classified=bd.reduce((a,x)=>a+num(x.qty),0);
+        const nok=Math.max(num(item.actualNotOk),classified);
         totalOk+=ok;
         if(nok<=0)continue;
-        const cats=bd.length?bd:[{category:'(No category set)',qty:nok}];
+        const cats=[...bd];
+        if(nok>classified)cats.push({category:'(Unclassified)',qty:nok-classified});
         for(const b of cats){
           rows.push({date:s.date,line:AppState.lineName(s.lineId),shift:s.shiftCode,slot:s.timeSlot,part:item.pnSnap,product:item.nameSnap,ok,nok:b.qty,cat:b.category,unplanned:item.isUnplanned});
           totalNok+=b.qty;
@@ -484,7 +487,7 @@ ${sheets}
     Object.keys(_styleCache).forEach(k=>delete _styleCache[k]);
     _styleSeq=1;
     try {
-      const data=await API.ReportsAPI.pmr(p);
+      const data=await PMR.getData(p);
       const m=data.meta||{}, ov=data.overall||{}, groups=data.groups||[];
       const oee=ov.oee||{}, lm=ov.labour||{}, pva=ov.pva||{}, dt=ov.downtime||{};
       const pareto=dt.rows||[];

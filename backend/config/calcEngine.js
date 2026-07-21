@@ -177,6 +177,43 @@ function calcOEE(slots) {
  * @param {number} shiftAvailMin  - Total shift production minutes (from shift intervals blueprint).
  *                                  If 0/undefined, falls back to summing slot.availableTime.
  */
+/**
+ * Roll up per-line labour results into a plant/overall total.
+ * Manpower is a HEADCOUNT, so Required MP and Actual MP SUM across lines
+ * (two lines each needing staff run at the same time) — they are never
+ * averaged. Earned/available minutes sum; DLE is recomputed from the
+ * summed earned minutes and summed man-minute denominator.
+ */
+function sumLabour(perLine) {
+  let requiredMP = 0, actualMP = 0, netAvail = 0, dleEarnedMin = 0,
+      clockedDLMin = 0, totalShiftTime = 0, sumSetup = 0, sumAvail = 0, dleDenom = 0;
+  for (const l of (perLine || [])) {
+    requiredMP     += num(l.requiredMP);
+    actualMP       += num(l.actualMP);
+    netAvail       += num(l.netAvail);
+    dleEarnedMin   += num(l.dleEarnedMin);
+    clockedDLMin   += num(l.clockedDLMin);
+    totalShiftTime += num(l.totalShiftTime);
+    sumSetup       += num(l.sumSetup);
+    // reconstruct each line's man-minute denominator = netAvail × actualMP
+    dleDenom       += num(l.netAvail) * num(l.actualMP);
+    sumAvail       += num(l.totalShiftTime) > 0 ? (num(l.entryCoveragePct) / 100) * num(l.totalShiftTime) : 0;
+  }
+  const dle = dleDenom > 0 ? (dleEarnedMin / dleDenom) * 100 : 0;
+  return {
+    requiredMP:     round(requiredMP, 2),
+    actualMP:       round(actualMP,   2),
+    mpGap:          round(actualMP - requiredMP, 2),
+    dle:            round(dle, 1),
+    netAvail:       round(netAvail),
+    clockedDLMin:   round(clockedDLMin),
+    dleEarnedMin:   round(dleEarnedMin),
+    totalShiftTime: round(totalShiftTime),
+    sumSetup:       round(sumSetup),
+    entryCoveragePct: totalShiftTime > 0 ? round(sumAvail / totalShiftTime * 100, 1) : 0,
+  };
+}
+
 function calcLabour(slots, totalShiftMin) {
   let sumCTxOK    = 0;
   let sumSetup    = 0;
@@ -371,6 +408,7 @@ function calcPlanVsActual(plans, slots) {
 }
 
 module.exports = {
+  sumLabour,
   slotMinutes, minuteDiff, num, round, revisionAt,
   allocatePlansToSlots,
   calcOEE, calcLabour, calcRSF,

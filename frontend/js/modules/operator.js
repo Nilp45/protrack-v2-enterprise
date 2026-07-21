@@ -43,6 +43,7 @@ function nokBreakdownLabel(breakdown) {
 
 const Op = (() => {
   let _allocation = {};
+  let _priorAdjusted = false;
   let _savedSlots = [];
   let _prodSlots  = [];
   let _collapsed  = {};
@@ -201,12 +202,15 @@ const Op = (() => {
         API.ProductionAPI.getSlots({ date, lineId }),           // whole day
       ]);
       _allocation = allocData.allocation || {};
+      _priorAdjusted = !!allocData.priorShiftAdjusted;
       _savedSlots = slotsData || [];
       _sel('op-submitted').textContent = _savedSlots.length;
       _sel('op-pending').textContent   = Math.max(0, _prodSlots.length - _savedSlots.length);
       const sumEl = _sel('op-live-summary');
       if (sumEl) sumEl.innerHTML = _liveSummary(dayPlans || [], daySlots || [], shiftProdMin);
-      hoursEl.innerHTML = _prodSlots.map(slotObj => _hourCard(slotObj, date, shift)).join('');
+      hoursEl.innerHTML =
+        (_priorAdjusted ? '<div class="alert" style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;font-size:12px;margin-bottom:10px">ℹ Hourly plan below shows the <b>balance remaining for this shift</b> — quantities already produced in earlier shifts today have been deducted. Whole-day progress is in the table above.</div>' : '')
+        + _prodSlots.map(slotObj => _hourCard(slotObj, date, shift)).join('');
     } catch(e) {
       hoursEl.innerHTML = `<div class="alert alert--err">Error: ${esc(e.message)}</div>`;
     }

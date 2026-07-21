@@ -4,6 +4,16 @@
  * Full report: KPIs · Per-line table · Downtime Pareto · Excel export
  */
 const PMR = (() => {
+  // ONE fetch for view and Excel export (cached per filters).
+  let _cache = { key: null, data: null };
+  async function getData(params) {
+    const key = JSON.stringify(params || {});
+    if (_cache.key === key) return _cache.data;
+    const data = await API.ReportsAPI.pmr(params);
+    _cache = { key, data };
+    return data;
+  }
+
   const PIE_COLORS = ['var(--blue)','#059669','#dc2626','#d97706','#7c3aed','#0891b2','#be123c','#4b5563','#0f766e','#c2410c'];
 
   function _params() {
@@ -20,7 +30,8 @@ const PMR = (() => {
     if (!out) return;
     out.innerHTML = '<div class="alert">Loading…</div>';
     try {
-      const data = await API.ReportsAPI.pmr(_params());
+      _cache = { key: null, data: null };   // View = always fresh; Export reuses this fetch
+      const data = await getData(_params());
       out.innerHTML = _buildReport(data);
     } catch(e) {
       out.innerHTML = `<div class="alert alert--err">${esc(e.message)}</div>`;
@@ -88,7 +99,7 @@ const PMR = (() => {
       rows.forEach((r, i) => {
         sr++;
         tableBody += `<tr style="${i%2===0?'background:#fafbfc':''}">
-          ${i===0 ? `<td rowspan="${rows.length}" style="font-weight:800;text-align:center;background:#f1f5f9;vertical-align:middle;font-size:11px">${esc(g.fractal)}</td>
+          ${i===0 ? `<td rowspan="${rows.length}" style="font-weight:800;text-align:center;background:#f1f5f9;vertical-align:middle;font-size:11px">${esc(g.fractal||"—")}</td>
                      <td rowspan="${rows.length}" style="font-weight:800;text-align:center;background:#f1f5f9;vertical-align:middle;color:var(--blue)">${esc(g.lineName)}</td>` : ''}
           <td style="text-align:center;color:#64748b;font-size:11px">${sr}</td>
           <td style="font-size:11px;color:#64748b">${esc(r.date)}</td>
@@ -234,7 +245,7 @@ const PMR = (() => {
       <div style="background:#1e293b;color:#fff;padding:8px 14px;display:flex;justify-content:space-between;align-items:center">
         <div>
           <span style="font-weight:800;font-size:13px">${esc(g.lineName)}</span>
-          <span style="font-size:10px;color:#94a3b8;margin-left:8px">${esc(g.fractal)}</span>
+          <span style="font-size:10px;color:#94a3b8;margin-left:8px">${esc(g.fractal||"")}</span>
         </div>
         <span style="font-size:14px;font-weight:900;color:${oeeColor}">OEE ${oee.oee||0}%</span>
       </div>
@@ -342,7 +353,7 @@ const PMR = (() => {
     render();
   }
 
-  return { render, exportExcel, fractalChange };
+  return { render, exportExcel, fractalChange, getData };
 })();
 
 window.PMR = PMR;

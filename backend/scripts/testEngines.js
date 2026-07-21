@@ -5,7 +5,7 @@
  * loudly if any formula drifts. Add cases here whenever a client reports
  * a number that looks wrong.
  */
-const { calcOEE, calcLabour, calcPlanVsActual, allocatePlansToSlots, revisionAt } = require('../config/calcEngine');
+const { calcOEE, calcLabour, sumLabour, calcPlanVsActual, allocatePlansToSlots, revisionAt } = require('../config/calcEngine');
 const { calcSAR } = require('../config/sarEngine');
 
 let pass = 0, fail = 0;
@@ -181,6 +181,23 @@ console.log('Revisions — highest number wins on a same-day tie');
   check('effective today = R2 (ct 2)', [revisionAt(product,'2026-07-17').rev, revisionAt(product,'2026-07-17').ct], ['R2',2]);
   check('effective on 07-10 = R0',      revisionAt(product,'2026-07-10').rev, 'R0');
   check('before all revisions = earliest (R0)', revisionAt(product,'2026-07-01').rev, 'R0');
+}
+
+// ═══ Overall manpower = SUM of lines, not average ══════
+console.log('Manpower roll-up — plant total sums the lines');
+{
+  // Two lines, each a full 420-min shift (no setup).
+  // Line1: CT 1 × 200 OK = 200 earned → Req 200/420 = 0.48, MP 2 deployed
+  // Line2: CT 1 × 100 OK = 100 earned → Req 100/420 = 0.24, MP 1 deployed
+  const l1 = calcLabour([{ availableTime:420, plannedSetupTime:0, deployedMp:2,
+                           items:[{ ctSnap:1, actualOk:200 }] }], 420);
+  const l2 = calcLabour([{ availableTime:420, plannedSetupTime:0, deployedMp:1,
+                           items:[{ ctSnap:1, actualOk:100 }] }], 420);
+  const overall = sumLabour([l1, l2]);
+  check('per-line Required MP', [l1.requiredMP, l2.requiredMP], [0.48, 0.24]);
+  check('overall Required MP = SUM (0.48+0.24=0.72)', overall.requiredMP, 0.72);
+  check('overall Actual MP = SUM (2+1=3)', overall.actualMP, 3);
+  check('overall net avail = sum (840)', overall.netAvail, 840);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

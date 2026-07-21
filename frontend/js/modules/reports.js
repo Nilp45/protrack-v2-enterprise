@@ -57,13 +57,50 @@ const Reports = (() => {
     }
   }
 
-  async function refresh() { show(_currentType); }
+  // ═══ ONE fetch, two outputs ═══════════════════════════
+  // Every report type has exactly ONE fetcher, used by BOTH the on-screen
+  // view and the Excel export (excelExport.js calls Reports.getData).
+  // The last result is cached per type+filters, so clicking Export after
+  // View reuses the very same data — screen and Excel cannot diverge.
+  const _fetchers = {
+    plan:  (p) => API.ReportsAPI.planVsActual(p),
+    mp:    (p) => API.ReportsAPI.labour(p),
+    dle:   (p) => API.ReportsAPI.labour(p),
+    oee:   (p) => API.ReportsAPI.oee(p),
+    rsf:   (p) => API.ReportsAPI.sar(p),
+    dt:    (p) => API.ReportsAPI.downtime(p),
+    notok: (p) => {
+      const params = {};
+      if (p.from)      params.from      = p.from;
+      if (p.to)        params.to        = p.to;
+      if (p.date)      params.date      = p.date;
+      if (p.lineId)    params.lineId    = p.lineId;
+      if (p.shiftCode) params.shiftCode = p.shiftCode;
+      return Promise.all([
+        API.ProductionAPI.getShiftView(params).catch(() => []),
+        API.ReportsAPI.planVsActual(p).catch(() => ({ actualTotal: 0 })),
+      ]);
+    },
+  };
+  let _cache = { key: null, data: null };
+  async function getData(type, p) {
+    const key = type + '|' + JSON.stringify(p || {});
+    if (_cache.key === key) return _cache.data;
+    const data = await _fetchers[type](p);
+    _cache = { key, data };
+    return data;
+  }
+
+  async function refresh() {
+    // View always shows FRESH data: clear the cache so the fetch below
+    // hits the server; the Export button then reuses exactly this result.
+    _cache = { key: null, data: null }; show(_currentType); }
 
   // ════════════════════════════════════════════════════════
   //  1. PLAN vs ACTUAL
   // ════════════════════════════════════════════════════════
   async function _plan(p) {
-    const d = await API.ReportsAPI.planVsActual(p);
+    const d = await getData('plan', p);
     const rows = d.rows || [];
     return _hdr('Plan vs Actual',
       _filterText(p),
@@ -116,7 +153,7 @@ const Reports = (() => {
   //  2. MANPOWER
   // ════════════════════════════════════════════════════════
   async function _mp(p) {
-    const d = await API.ReportsAPI.labour(p);
+    const d = await getData('mp', p);
     const ov = d.overall || {};
     const rows = d.byLine || [];
     return _hdr('Manpower Report',
@@ -160,7 +197,7 @@ const Reports = (() => {
   //  3. DLE
   // ════════════════════════════════════════════════════════
   async function _dle(p) {
-    const d = await API.ReportsAPI.labour(p);
+    const d = await getData('dle', p);
     const ov = d.overall || {};
     const rows = d.byLine || [];
     return _hdr('DLE — Direct Labour Efficiency',
@@ -225,7 +262,7 @@ const Reports = (() => {
   //  4. OEE
   // ════════════════════════════════════════════════════════
   async function _oee(p) {
-    const d = await API.ReportsAPI.oee(p);
+    const d = await getData('oee', p);
     const ov = d.overall || {};
     const rows = d.byLine || [];
     return _hdr('OEE — Overall Equipment Effectiveness',
@@ -287,7 +324,7 @@ const Reports = (() => {
   //  5. RSF
   // ════════════════════════════════════════════════════════
   async function _rsf(p) {
-    const d = await API.ReportsAPI.sar(p);
+    const d = await getData('rsf', p);
     const rows = d.rows || [];
     return _hdr('SAR — Sequence Adherence Rate',
       _filterText(p),
@@ -346,7 +383,7 @@ const Reports = (() => {
   //  6. DOWNTIME PARETO
   // ════════════════════════════════════════════════════════
   async function _dt(p) {
-    const d = await API.ReportsAPI.downtime(p);
+    const d = await getData('dt', p);
     const rows   = d.rows   || [];
     const events = d.events || [];
     let pieStart = 0;
@@ -402,18 +439,7 @@ const Reports = (() => {
   //  7. NOT-OK / DEFECT REDUCTION REPORT
   // ════════════════════════════════════════════════════════
   async function _notok(p) {
-    const params = {};
-    if (p.from)      params.from      = p.from;
-    if (p.to)        params.to        = p.to;
-    if (p.date)      params.date      = p.date;
-    if (p.lineId)    params.lineId    = p.lineId;
-    if (p.shiftCode) params.shiftCode = p.shiftCode;
-
-    // Fetch both shift view (for NOK details) and plan-vs-actual (for defect rate denominator)
-    const [slots, pva] = await Promise.all([
-      API.ProductionAPI.getShiftView(params).catch(()=>[]),
-      API.ReportsAPI.planVsActual(p).catch(()=>({ actualTotal:0 })),
-    ]);
+    const [slots, pva] = await getData('notok', p);
 
     function parseBreakdown(raw) {
       if (!raw) return [];
@@ -735,7 +761,7 @@ const Reports = (() => {
     await ExcelExport.reports(_currentType, _params());
   }
 
-  return { show, refresh, exportCurrent };
+  return { show, refresh, exportCurrent, getData };
 })();
 
 window.Reports = Reports;
