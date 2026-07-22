@@ -4,7 +4,7 @@
  */
 const router = require('express').Router();
 const { Op } = require('sequelize');
-const { sequelize, Plan, ProductionSlot, SlotItem, DowntimeEvent, ShiftInterval, Product, ProductRevision, DowntimeCategory } = require('../models');
+const { sequelize, Plan, ProductionSlot, SlotItem, DowntimeEvent, ShiftInterval, Product, ProductRevision, DowntimeCategory, ProductionLine } = require('../models');
 const { auditLog } = require('../middleware');
 const { revisionAt, slotMinutes, allocatePlansToSlots, num } = require('../config/calcEngine');
 
@@ -28,10 +28,17 @@ async function fetchSlots(where){
 
 router.get('/plans', async (req,res,next)=>{
   try {
-    const {date,lineId,from,to}=req.query;
+    const {date,lineId,from,to,fractalId}=req.query;
     const where={};
     if (date)       where.date=date;
-    if (lineId)     where.lineId=lineId;
+    // Explicit line wins; otherwise scope to the selected fractal so the
+    // PPC Plan View shows only that fractal's plans.
+    if (lineId) {
+      where.lineId=lineId;
+    } else if (fractalId) {
+      const fl = await ProductionLine.findAll({ where:{ fractalId }, attributes:['id'] });
+      where.lineId = { [Op.in]: fl.map(l => l.id) };
+    }
     if (from&&to)   where.date={[Op.between]:[from,to]};
     else if (from)  where.date={[Op.gte]:from};
     else if (to)    where.date={[Op.lte]:to};
@@ -364,13 +371,20 @@ router.get('/plan-allocation', async (req,res,next)=>{
 
 router.get('/shift-view', async (req,res,next)=>{
   try {
-    const {date,from,to,lineId,shiftCode}=req.query;
+    const {date,from,to,lineId,shiftCode,fractalId}=req.query;
     if (!date && !from) return res.status(400).json({error:'date or from required'});
     const where={};
     if (from && to)      where.date = { [Op.between]: [from, to] };
     else if (from)       where.date = { [Op.gte]: from };
     else                 where.date = date;
-    if (lineId)    where.lineId    = lineId;
+    // An explicit line wins; otherwise scope to the selected fractal, so
+    // the Defect report shows only that fractal's categories.
+    if (lineId) {
+      where.lineId = lineId;
+    } else if (fractalId) {
+      const fl = await ProductionLine.findAll({ where:{ fractalId }, attributes:['id'] });
+      where.lineId = { [Op.in]: fl.map(l => l.id) };
+    }
     if (shiftCode) where.shiftCode = shiftCode;
     res.json(await fetchSlots(where));
   } catch(e){next(e);}

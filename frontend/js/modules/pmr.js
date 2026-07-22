@@ -18,10 +18,12 @@ const PMR = (() => {
 
   function _params() {
     const p = { date: document.getElementById('pmr-date')?.value || today() };
-    const shift  = document.getElementById('pmr-shift')?.value;
-    const lineId = document.getElementById('pmr-line')?.value;
-    if (shift)  p.shiftCode = shift;
-    if (lineId) p.lineId    = lineId;
+    const shift   = document.getElementById('pmr-shift')?.value;
+    const lineId  = document.getElementById('pmr-line')?.value;
+    const fractal = document.getElementById('pmr-fractal')?.value;
+    if (shift)   p.shiftCode = shift;
+    if (lineId)  p.lineId    = lineId;
+    if (fractal) p.fractalId = fractal;   // scope to the fractal, not just the dropdown
     return p;
   }
 

@@ -42,14 +42,29 @@ async function fetchSlotRange(where) {
   });
 }
 
-function buildWhere(query) {
+/**
+ * Resolve a fractal filter to the lines it contains. Returns null when no
+ * fractal is selected, or [] when the fractal has no lines (so the report
+ * correctly comes back empty instead of silently showing everything).
+ */
+async function getFractalLineIds(query) {
+  if (!query.fractalId) return null;
+  const lines = await ProductionLine.findAll({
+    where: { fractalId: query.fractalId }, attributes: ['id'],
+  });
+  return lines.map(l => l.id);
+}
+
+function buildWhere(query, fractalLineIds) {
   const { date, from, to, lineId, shiftCode } = query;
   const where = {};
   if (date)           where.date      = date;
   if (from && to)     where.date      = { [Op.between]: [from, to] };
   else if (from)      where.date      = { [Op.gte]: from };
   else if (to)        where.date      = { [Op.lte]: to };
-  if (lineId)         where.lineId    = lineId;
+  // An explicit line wins; otherwise scope to the selected fractal.
+  if (lineId)                       where.lineId = lineId;
+  else if (Array.isArray(fractalLineIds)) where.lineId = { [Op.in]: fractalLineIds };
   if (shiftCode)      where.shiftCode = shiftCode;
   return where;
 }
@@ -125,8 +140,8 @@ async function getSarTolerance() {
  * Plan-vs-Actual) always compare against FULL-DAY production — a shift
  * filter applies only to time-based reports (OEE, DLE, Downtime).
  */
-function buildDayWhere(query) {
-  const w = buildWhere(query);
+function buildDayWhere(query, fractalLineIds) {
+  const w = buildWhere(query, fractalLineIds);
   delete w.shiftCode;
   return w;
 }
@@ -144,7 +159,8 @@ function plainSlots(slots) {
 // ═══════════════════════════════════════════════════════
 router.get('/oee', ...guarded, async (req,res,next) => {
   try {
-    const slots  = await annotatePlannedDt(plainSlots(await fetchSlotRange(buildWhere(req.query))));
+    const _fl = await getFractalLineIds(req.query);
+    const slots  = await annotatePlannedDt(plainSlots(await fetchSlotRange(buildWhere(req.query, _fl))));
     const lines  = await ProductionLine.findAll({ include:[{ model:Fractal, as:'fractal' }] });
     const lineMap = {};
     for (const l of lines) lineMap[l.id] = { name:l.name, fractal:l.fractal?.name||'' };
@@ -162,7 +178,8 @@ router.get('/oee', ...guarded, async (req,res,next) => {
 // ═══════════════════════════════════════════════════════
 router.get('/labour', ...guarded, async (req,res,next) => {
   try {
-    const slots  = plainSlots(await fetchSlotRange(buildWhere(req.query)));
+    const _fl = await getFractalLineIds(req.query);
+    const slots  = plainSlots(await fetchSlotRange(buildWhere(req.query, _fl)));
     const lines  = await ProductionLine.findAll({ include:[{ model:Fractal, as:'fractal' }] });
     const lineMap = {};
     for (const l of lines) lineMap[l.id]={ name:l.name, fractal:l.fractal?.name||'' };
@@ -195,7 +212,8 @@ async function sarHandler(req,res,next) {
   try {
     // Day-level: plans are per day, so actuals are full-day regardless
     // of any shift filter (shift affects only time-based reports).
-    const where     = buildDayWhere(req.query);
+    const _fl = await getFractalLineIds(req.query);
+    const where     = buildDayWhere(req.query, _fl);
     const planWhere = { date: where.date || { [Op.gte]:'2000-01-01' } };
     if (req.query.lineId) planWhere.lineId = req.query.lineId;
     const [slots, plans, tolerancePct] = await Promise.all([
@@ -214,7 +232,8 @@ router.get('/rsf', ...guarded, sarHandler);   // legacy alias
 // ═══════════════════════════════════════════════════════
 router.get('/downtime', ...guarded, async (req,res,next) => {
   try {
-    const slots  = await annotatePlannedDt(plainSlots(await fetchSlotRange(buildWhere(req.query))));
+    const _fl = await getFractalLineIds(req.query);
+    const slots  = await annotatePlannedDt(plainSlots(await fetchSlotRange(buildWhere(req.query, _fl))));
     const pareto = calcDowntimePareto(slots);
     const events = slots.flatMap(s =>
       (s.downtimes||[]).map(d => ({ ...d, date:s.date, lineId:s.lineId, shiftCode:s.shiftCode, timeSlot:s.timeSlot }))
@@ -229,7 +248,8 @@ router.get('/downtime', ...guarded, async (req,res,next) => {
 router.get('/plan-vs-actual', ...guarded, async (req,res,next) => {
   try {
     // Day-level (plans are per day — see buildDayWhere)
-    const where    = buildDayWhere(req.query);
+    const _fl = await getFractalLineIds(req.query);
+    const where    = buildDayWhere(req.query, _fl);
     const planWhere = { date: where.date || { [Op.gte]:'2000-01-01' } };
     if (req.query.lineId) planWhere.lineId = req.query.lineId;
     const [slots,plans,lines,prods] = await Promise.all([
@@ -258,8 +278,9 @@ router.get('/plan-vs-actual', ...guarded, async (req,res,next) => {
 // ═══════════════════════════════════════════════════════
 router.get('/pmr', ...guarded, async (req,res,next) => {
   try {
-    const whereShift = buildWhere(req.query);     // shift-filtered: OEE, DLE, downtime
-    const whereDay   = buildDayWhere(req.query);  // full day: SAR, plan-vs-actual
+    const _fl = await getFractalLineIds(req.query);
+    const whereShift = buildWhere(req.query, _fl);     // shift-filtered: OEE, DLE, downtime
+    const whereDay   = buildDayWhere(req.query, _fl);  // full day: SAR, plan-vs-actual
     const planWhere  = { date: whereDay.date || { [Op.gte]:'2000-01-01' } };
     if (req.query.lineId) planWhere.lineId = req.query.lineId;
 

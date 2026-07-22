@@ -9,15 +9,33 @@ const Reports = (() => {
 
   function _params() {
     const p = { from: document.getElementById('r-from')?.value || today(), to: document.getElementById('r-to')?.value || today() };
-    const shift  = document.getElementById('r-shift')?.value;
-    const lineId = document.getElementById('r-line')?.value;
-    if (shift)  p.shiftCode = shift;
-    if (lineId) p.lineId    = lineId;
+    const shift   = document.getElementById('r-shift')?.value;
+    const lineId  = document.getElementById('r-line')?.value;
+    const fractal = document.getElementById('r-fractal')?.value;
+    if (shift)   p.shiftCode = shift;
+    if (lineId)  p.lineId    = lineId;
+    if (fractal) p.fractalId = fractal;
     return p;
   }
 
+  /** Selecting a fractal narrows the Line dropdown to that fractal's lines. */
+  function fractalChange() {
+    const fid = document.getElementById('r-fractal')?.value || '';
+    const sel = document.getElementById('r-line');
+    if (!sel) return;
+    const cur = sel.value;
+    const lines = (AppState.lines || []).filter(l => !fid || l.fractalId === fid);
+    sel.innerHTML = '<option value="">All Lines</option>'
+      + lines.map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('');
+    sel.value = lines.some(l => l.id === cur) ? cur : '';
+  }
+
   function _filterText(p) {
-    return `Period: <b>${esc(p.from)}</b> to <b>${esc(p.to||p.from)}</b> | Shift: <b>${esc(p.shiftCode||'All')}</b> | Line: <b>${esc(p.lineId ? AppState.lineName(p.lineId) : 'All')}</b>`;
+    const fName = p.fractalId
+      ? (AppState.fractals.find(f => f.id === p.fractalId)?.name || p.fractalId)
+      : 'All';
+    return `Period: <b>${esc(p.from)}</b> to <b>${esc(p.to||p.from)}</b> | Shift: <b>${esc(p.shiftCode||'All')}</b>`
+         + ` | Fractal: <b>${esc(fName)}</b> | Line: <b>${esc(p.lineId ? AppState.lineName(p.lineId) : 'All')}</b>`;
   }
 
   // Reusable header for every report
@@ -76,6 +94,7 @@ const Reports = (() => {
       if (p.date)      params.date      = p.date;
       if (p.lineId)    params.lineId    = p.lineId;
       if (p.shiftCode) params.shiftCode = p.shiftCode;
+      if (p.fractalId) params.fractalId = p.fractalId;
       return Promise.all([
         API.ProductionAPI.getShiftView(params).catch(() => []),
         API.ReportsAPI.planVsActual(p).catch(() => ({ actualTotal: 0 })),
@@ -767,7 +786,7 @@ const Reports = (() => {
     await ExcelExport.reports(_currentType, _params());
   }
 
-  return { show, refresh, exportCurrent, getData };
+  return { show, refresh, exportCurrent, getData, fractalChange };
 })();
 
 window.Reports = Reports;

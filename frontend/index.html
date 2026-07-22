@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
+  <div id="pt-progress" aria-hidden="true"></div>
 <div class="app">
 
   <!-- ══════════════ SIDEBAR ══════════════ -->
@@ -132,7 +133,7 @@
           <div class="form-row">
             <div class="field"><label class="field__label">From</label><input id="pv-from" type="date" class="field__input"></div>
             <div class="field"><label class="field__label">To</label><input id="pv-to" type="date" class="field__input"></div>
-            <div class="field"><label class="field__label">Fractal</label><select id="pv-fractal" class="field__select" data-fill="fractals" data-all-label="All Fractals"></select></div>
+            <div class="field"><label class="field__label">Fractal</label><select id="pv-fractal" class="field__select" data-fill="fractals" data-all-label="All Fractals" data-onchange="Plan.fractalChange()"></select></div>
             <div class="field"><label class="field__label">Line</label><select id="pv-line" class="field__select" data-fill="lines" data-all-label="All Lines"></select></div>
             <button class="btn btn--primary" id="pv-load-btn" style="align-self:flex-end">View</button>
           </div>
@@ -184,7 +185,7 @@
             <div class="field field--sm"><label class="field__label">Shift</label>
               <select id="r-shift" class="field__select" data-fill="shifts" data-all-label="All"></select>
             </div>
-            <div class="field"><label class="field__label">Fractal</label><select id="r-fractal" class="field__select" data-fill="fractals" data-all-label="All Fractals"></select></div>
+            <div class="field"><label class="field__label">Fractal</label><select id="r-fractal" class="field__select" data-fill="fractals" data-all-label="All Fractals" data-onchange="Reports.fractalChange()"></select></div>
             <div class="field"><label class="field__label">Line</label><select id="r-line" class="field__select" data-fill="lines" data-all-label="All Lines"></select></div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
@@ -215,7 +216,7 @@
             <div class="field field--sm"><label class="field__label">Shift</label>
               <select id="pmr-shift" class="field__select" data-fill="shifts" data-all-label="All"></select>
             </div>
-            <div class="field"><label class="field__label">Fractal</label><select id="pmr-fractal" class="field__select" data-fill="fractals" data-all-label="All Fractals"></select></div>
+            <div class="field"><label class="field__label">Fractal</label><select id="pmr-fractal" class="field__select" data-fill="fractals" data-all-label="All Fractals" data-onchange="PMR.fractalChange()"></select></div>
             <div class="field"><label class="field__label">Line</label><select id="pmr-line" class="field__select" data-fill="lines" data-all-label="All Lines"></select></div>
             <button class="btn btn--primary" id="pmr-load-btn" style="align-self:flex-end">Generate</button>
           </div>

@@ -157,16 +157,30 @@ const Plan = (() => {
   }
 
   // ─── Plan View page ───────────────────────────────
+  /** Selecting a fractal narrows the Plan View line dropdown. */
+  function fractalChange() {
+    const fid = $('pv-fractal')?.value || '';
+    const sel = $('pv-line');
+    if (!sel) return;
+    const cur = sel.value;
+    const lines = (AppState.lines || []).filter(l => !fid || l.fractalId === fid);
+    sel.innerHTML = '<option value="">All Lines</option>'
+      + lines.map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('');
+    sel.value = lines.some(l => l.id === cur) ? cur : '';
+  }
+
   async function view() {
     const box  = $('plan-view-box');
     if (!box) return;
     const from = $('pv-from')?.value;
     const to   = $('pv-to')?.value || from;
-    const lineId = $('pv-line')?.value;
+    const lineId  = $('pv-line')?.value;
+    const fractal = $('pv-fractal')?.value;
     if (!from) { box.innerHTML = '<div class="alert">Select date range.</div>'; return; }
     box.innerHTML = '<div class="alert">Loading…</div>';
     try {
-      const params = { from, ...(to ? { to } : {}), ...(lineId ? { lineId } : {}) };
+      const params = { from, ...(to ? { to } : {}), ...(lineId ? { lineId } : {}),
+                       ...(fractal ? { fractalId: fractal } : {}) };
       const rows   = await API.ProductionAPI.getPlans(params);
       box.innerHTML = rows.length ? _planTable(rows, true) : '<div class="alert">No plan rows found.</div>';
     } catch(e) {
@@ -270,7 +284,7 @@ const Plan = (() => {
     }
   }
 
-  return { template, loadCSV, commitCSV, cancelCSV, add, render, view, edit, cancelEdit, saveEdit, remove, exportPlan };
+  return { template, loadCSV, commitCSV, cancelCSV, add, render, view, edit, cancelEdit, saveEdit, remove, exportPlan , fractalChange };
 })();
 
 window.Plan = Plan;

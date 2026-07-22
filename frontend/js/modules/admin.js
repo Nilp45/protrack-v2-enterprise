@@ -167,7 +167,7 @@ const Admin = (() => {
 
   // ── Products ──────────────────────────────────────
   function _productCard(products) {
-    return `<div class="card">
+    const _prodHtml = `<div class="card">
       <div class="card__title">Product Catalog</div>
       <div class="form-row">
         <div class="field"><label class="field__label">Part Number</label><input id="prod-pn" type="text" class="field__input" placeholder="Part number"></div>
@@ -183,28 +183,90 @@ const Admin = (() => {
         </label>
         <button class="btn btn--sm" data-onclick="Admin.exportProductCSVTemplate()">⬇ CSV Template</button>
       </div>
-<input class="field__input" placeholder="🔍 Filter…" style="max-width:230px;margin-bottom:8px" data-oninput="TableFilter.apply(this)">
-      <div class="tbl-wrap"><table>
-        <tr><th>Part No</th><th>Name</th><th>CT</th><th>Pitch</th><th>Max MP</th><th>Rev</th><th>Status</th><th>Action</th></tr>
-        ${products.map(p => `<tr>
-          <td><b>${esc(p.partNumber)}</b></td>
-          <td><input value="${esc(p.name)}" id="prod-nm-${p.id}" class="field__input" style="min-width:120px"></td>
-          <td><input type="number" min="1" value="${p.effectiveCt||p.ct}" id="prod-ct-${p.id}" class="field__input" style="width:60px"></td>
-          <td><input type="number" min="1" value="${p.effectivePitch||p.pitchTime}" id="prod-pt-${p.id}" class="field__input" style="width:60px"></td>
-          <td><input type="number" min="1" value="${p.effectiveMaxMp||p.maxManpower}" id="prod-mp-${p.id}" class="field__input" style="width:60px"></td>
-          <td><span class="badge badge--info">${esc(p.activeRevision||'R0')}</span></td>
-          <td><select id="prod-active-${p.id}" class="field__select">
-            <option value="true"  ${p.isActive!==false?'selected':''}>Active</option>
-            <option value="false" ${p.isActive===false?'selected':''}>Inactive</option>
-          </select></td>
-          <td>
-            <button class="btn btn--primary btn--xs" data-onclick="Admin.updateProduct('${p.id}')">Save</button>
-            <button class="btn btn--sm btn--xs" data-onclick="Admin.viewRevisions('${p.id}')">History</button>
-          </td>
-        </tr>`).join('')}
-      </table></div>
+<div class="form-row" style="align-items:flex-end;gap:10px">
+        <input id="prod-search" class="field__input" placeholder="🔍 Search part number or name…" style="max-width:280px"
+               data-oninput="Admin.prodSearch()">
+        <span id="prod-count" style="font-size:12px;color:#5a6b7b"></span>
+      </div>
+      <div id="prod-table-box"></div>
       <div id="prod-revisions-box"></div>
     </div>`;
+    // The caller inserts this HTML; fill the paged table on the next tick.
+    setTimeout(_renderProdTable, 0);
+    return _prodHtml;
+  }
+
+  // ── Product catalogue: paged so a 300-part plant stays usable ──
+  const PROD_PAGE_SIZE = 50;
+  let _prodPage = 1;
+  let _prodQuery = '';
+
+  function _prodMatches() {
+    const q = _prodQuery.trim().toLowerCase();
+    const all = AppState.products || [];
+    if (!q) return all;
+    return all.filter(p => `${p.partNumber} ${p.name}`.toLowerCase().includes(q));
+  }
+
+  function prodSearch() {
+    _prodQuery = document.getElementById('prod-search')?.value || '';
+    _prodPage = 1;
+    _renderProdTable();
+  }
+
+  function prodPage(delta) {
+    const total = _prodMatches().length;
+    const pages = Math.max(1, Math.ceil(total / PROD_PAGE_SIZE));
+    _prodPage = Math.min(pages, Math.max(1, _prodPage + delta));
+    _renderProdTable();
+  }
+
+  function _prodRow(p) {
+    return `<tr id="prod-row-${esc(p.id)}">
+      <td><b>${esc(p.partNumber)}</b></td>
+      <td><input value="${esc(p.name)}" id="prod-nm-${p.id}" class="field__input" style="min-width:120px"></td>
+      <td><input type="number" min="0" step="0.01" value="${p.effectiveCt||p.ct}" id="prod-ct-${p.id}" class="field__input" style="width:70px"></td>
+      <td><input type="number" min="0" step="0.01" value="${p.effectivePitch||p.pitchTime}" id="prod-pt-${p.id}" class="field__input" style="width:70px"></td>
+      <td><input type="number" min="0" step="1" value="${p.effectiveMaxMp||p.maxManpower}" id="prod-mp-${p.id}" class="field__input" style="width:60px"></td>
+      <td><span class="badge badge--info">${esc(p.activeRevision||'R0')}</span></td>
+      <td><select id="prod-active-${p.id}" class="field__select">
+        <option value="true"  ${p.isActive!==false?'selected':''}>Active</option>
+        <option value="false" ${p.isActive===false?'selected':''}>Inactive</option>
+      </select></td>
+      <td>
+        <button class="btn btn--primary btn--xs" data-onclick="Admin.updateProduct('${p.id}')">Save</button>
+        <button class="btn btn--sm btn--xs" data-onclick="Admin.viewRevisions('${p.id}')">History</button>
+      </td>
+    </tr>`;
+  }
+
+  function _renderProdTable() {
+    const box = document.getElementById('prod-table-box');
+    if (!box) return;
+    const list  = _prodMatches();
+    const total = list.length;
+    const pages = Math.max(1, Math.ceil(total / PROD_PAGE_SIZE));
+    if (_prodPage > pages) _prodPage = pages;
+    const start = (_prodPage - 1) * PROD_PAGE_SIZE;
+    const page  = list.slice(start, start + PROD_PAGE_SIZE);
+
+    const countEl = document.getElementById('prod-count');
+    if (countEl) {
+      countEl.textContent = total
+        ? `Showing ${start + 1}–${start + page.length} of ${total}${_prodQuery ? ' matching' : ''} part${total === 1 ? '' : 's'}`
+        : 'No parts match this search.';
+    }
+
+    box.innerHTML = `
+      <div class="tbl-wrap tbl-scroll"><table>
+        <thead><tr><th>Part No</th><th>Name</th><th>CT</th><th>Pitch</th><th>Max MP</th><th>Rev</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>${page.map(_prodRow).join('') || '<tr><td colspan="8" style="color:#64748b">No parts to show.</td></tr>'}</tbody>
+      </table></div>
+      ${pages > 1 ? `<div class="form-row" style="justify-content:center;align-items:center;gap:10px;margin-top:10px">
+        <button class="btn btn--sm" ${_prodPage<=1?'disabled':''} data-onclick="Admin.prodPage(-1)">‹ Prev</button>
+        <span style="font-size:12px;font-weight:700">Page ${_prodPage} of ${pages}</span>
+        <button class="btn btn--sm" ${_prodPage>=pages?'disabled':''} data-onclick="Admin.prodPage(1)">Next ›</button>
+      </div>` : ''}`;
   }
 
   async function addProduct() {
@@ -231,10 +293,14 @@ const Admin = (() => {
     const reason      = prompt('Reason for change (required if CT/Pitch/MP changed):', 'Admin update');
     if (reason === null) return;
     try {
-      await API.MasterAPI.updateProduct(id, { name, ct, pitchTime, maxManpower, isActive, reason });
+      const updated = await API.MasterAPI.updateProduct(id, { name, ct, pitchTime, maxManpower, isActive, reason });
       Toast.ok('Product saved. New revision created if values changed.');
-      await AppState.loadMasters();
-      render();
+      // Refresh only this product in memory and redraw just the table —
+      // reloading every master record after each edit made a 300-part
+      // catalogue pause on every Save.
+      const idx = (AppState.products || []).findIndex(p => p.id === id);
+      if (idx >= 0 && updated && updated.id) AppState.products[idx] = { ...AppState.products[idx], ...updated };
+      _renderProdTable();
     } catch(e) { Toast.err(e.message); }
   }
 
@@ -305,7 +371,7 @@ const Admin = (() => {
     render, saveSettings,
     addFractal, updateFractal, deleteFractal,
     addLine, updateLine, deleteLine,
-    addProduct, updateProduct, viewRevisions,
+    addProduct, updateProduct, viewRevisions, prodSearch, prodPage,
     exportProductCSVTemplate, importProductCSV,
   };
 })();
@@ -551,15 +617,20 @@ const DBX = (() => {
     } catch(e) { box.innerHTML = `<div class="alert alert--err">${esc(e.message)}</div>`; }
   }
 
+  const AUDIT_PAGE = 50;
+
   async function audit() {
     _auditOffset = 0;
     const box = $('audit-box');
     if (!box) return;
     box.innerHTML = '<div class="alert">Loading audit log…</div>';
     try {
-      const r = await API.AdminAPI.getAudit({ limit: 200, offset: 0 });
-      box.innerHTML = `<div class="tbl-wrap"><table>
-        <tr><th>Timestamp</th><th>User</th><th>Action</th><th>Detail</th><th>Role</th></tr>
+      // 50 rows on first paint keeps the screen instant; "Load more"
+      // pulls the next 50 on demand.
+      const r = await API.AdminAPI.getAudit({ limit: AUDIT_PAGE, offset: 0 });
+      box.innerHTML = `<div class="tbl-wrap tbl-scroll"><table>
+        <thead><tr><th>Timestamp</th><th>User</th><th>Action</th><th>Detail</th><th>Role</th></tr></thead>
+        <tbody>
         ${(r.rows||[]).map(a=>`<tr>
           <td style="font-size:11px;white-space:nowrap">${esc(a.ts)}</td>
           <td style="font-weight:700">${esc(a.username||'—')}</td>
@@ -568,9 +639,10 @@ const DBX = (() => {
           <td>${esc(a.userRole||'')}</td>
         </tr>`).join('')}
         ${!r.rows?.length?'<tr><td colspan="5" style="color:#64748b">No audit entries.</td></tr>':''}
+        </tbody>
       </table></div>`;
-      $('audit-load-more-btn').style.display = r.total > 200 ? 'inline-flex' : 'none';
-      _auditOffset = 200;
+      $('audit-load-more-btn').style.display = r.total > AUDIT_PAGE ? 'inline-flex' : 'none';
+      _auditOffset = AUDIT_PAGE;
     } catch(e) { box.innerHTML = `<div class="alert alert--err">${esc(e.message)}</div>`; }
   }
 
@@ -578,7 +650,7 @@ const DBX = (() => {
     const box = $('audit-box');
     if (!box) return;
     try {
-      const r = await API.AdminAPI.getAudit({ limit: 200, offset: _auditOffset });
+      const r = await API.AdminAPI.getAudit({ limit: AUDIT_PAGE, offset: _auditOffset });
       const newRows = (r.rows||[]).map(a=>`<tr>
         <td style="font-size:11px;white-space:nowrap">${esc(a.ts)}</td>
         <td style="font-weight:700">${esc(a.username||'—')}</td>
@@ -586,9 +658,9 @@ const DBX = (() => {
         <td>${esc(a.detail||'')}</td>
         <td>${esc(a.userRole||'')}</td>
       </tr>`).join('');
-      const tbl = box.querySelector('table');
+      const tbl = box.querySelector('tbody') || box.querySelector('table');
       if (tbl) tbl.insertAdjacentHTML('beforeend', newRows);
-      _auditOffset += 200;
+      _auditOffset += AUDIT_PAGE;
       if (_auditOffset >= r.total) $('audit-load-more-btn').style.display = 'none';
     } catch(e) { Toast.err(e.message); }
   }

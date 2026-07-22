@@ -9,7 +9,26 @@
 
 const API_BASE = window.location.origin;
 
+/* Global activity indicator — every request in every role shows a thin
+   progress bar, so a Save or a report never feels like nothing happened. */
+let _inFlight = 0;
+function _busy(delta) {
+  _inFlight = Math.max(0, _inFlight + delta);
+  const el = document.getElementById('pt-progress');
+  if (el) el.classList.toggle('on', _inFlight > 0);
+  document.body?.classList.toggle('pt-busy', _inFlight > 0);
+}
+
 async function apiFetch(path, options = {}) {
+  _busy(1);
+  try {
+    return await _apiFetchInner(path, options);
+  } finally {
+    _busy(-1);
+  }
+}
+
+async function _apiFetchInner(path, options = {}) {
   const doFetch = () => fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
