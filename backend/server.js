@@ -212,6 +212,8 @@ async function boot() {
       { type: DataTypes.TEXT, allowNull: true });
     await addColumnIfMissing('audit_events', 'username',
       { type: DataTypes.STRING(64), allowNull: true });
+    await addColumnIfMissing('plant_settings', 'standard_shift_minutes',
+      { type: DataTypes.FLOAT, allowNull: false, defaultValue: 0 });
 
     // sync() adds the unique slot index to NEW tables; existing tables
     // need it added explicitly (duplicates were merged before sync).

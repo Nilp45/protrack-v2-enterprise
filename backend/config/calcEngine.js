@@ -186,12 +186,15 @@ function calcOEE(slots) {
  */
 function sumLabour(perLine) {
   let requiredMP = 0, actualMP = 0, netAvail = 0, dleEarnedMin = 0,
-      clockedDLMin = 0, totalShiftTime = 0, sumSetup = 0, sumAvail = 0, dleDenom = 0;
+      clockedDLMin = 0, totalShiftTime = 0, sumSetup = 0, sumAvail = 0, dleDenom = 0,
+      workContentMin = 0, mpBasisMin = 0;
   for (const l of (perLine || [])) {
     requiredMP     += num(l.requiredMP);
     actualMP       += num(l.actualMP);
     netAvail       += num(l.netAvail);
     dleEarnedMin   += num(l.dleEarnedMin);
+    workContentMin += num(l.workContentMin);
+    mpBasisMin     += num(l.mpBasisMin);
     clockedDLMin   += num(l.clockedDLMin);
     totalShiftTime += num(l.totalShiftTime);
     sumSetup       += num(l.sumSetup);
@@ -208,13 +211,15 @@ function sumLabour(perLine) {
     netAvail:       round(netAvail),
     clockedDLMin:   round(clockedDLMin),
     dleEarnedMin:   round(dleEarnedMin),
+    workContentMin: round(workContentMin, 1),
+    mpBasisMin:     round(mpBasisMin),
     totalShiftTime: round(totalShiftTime),
     sumSetup:       round(sumSetup),
     entryCoveragePct: totalShiftTime > 0 ? round(sumAvail / totalShiftTime * 100, 1) : 0,
   };
 }
 
-function calcLabour(slots, totalShiftMin) {
+function calcLabour(slots, totalShiftMin, mpBasisMin) {
   let sumCTxOK    = 0;
   let sumSetup    = 0;
   let sumAvail    = 0;   // submitted slot minutes (entry coverage)
@@ -244,8 +249,16 @@ function calcLabour(slots, totalShiftMin) {
   // Actual MP = deployed manpower, weighted by submitted slot duration
   const actualMP = sumAvail > 0 ? sumMPxAvail / sumAvail : 0;
 
-  // Required MP = Σ(CT × OK) / Net Available
-  const requiredMP = netAvail > 0 ? sumCTxOK / netAvail : 0;
+  // ── Required MP ───────────────────────────────────────
+  // Plant definition: manpower required depends ONLY on the quantity
+  // produced, not on how many shifts were used to produce it.
+  //   Required MP = Σ(CT × OK Qty) ÷ (standard shift minutes × days)
+  // The basis is supplied by the caller (standard shift length from the
+  // plant's shift structure — 420 min, 720 min for 12-hour plants —
+  // multiplied by the number of days in scope). Falls back to Net
+  // Available only when no basis is provided.
+  const mpBasis    = (mpBasisMin && mpBasisMin > 0) ? mpBasisMin : netAvail;
+  const requiredMP = mpBasis > 0 ? sumCTxOK / mpBasis : 0;
 
   // DLE % = Σ(CT × OK) / ((Total Shift Time − Planned Setup) × Actual MP) × 100
   const dleDenom = netAvail * actualMP;
@@ -259,6 +272,12 @@ function calcLabour(slots, totalShiftMin) {
     netAvail:       round(netAvail),
     clockedDLMin:   round(sumMPxAvail),
     dleEarnedMin:   round(sumCTxOK),
+    // Work content = Σ(CT × qty) in standard man-minutes. This is the
+    // INVARIANT figure: the labour a given quantity requires, identical
+    // on any shift or day. Required MP is this divided by available
+    // time, so it is a RATE and necessarily moves with the window.
+    workContentMin: round(sumCTxOK, 1),
+    mpBasisMin:     round(mpBasis),
     totalShiftTime: round(totalShiftTime),
     sumSetup:       round(sumSetup),
     // Entry coverage: how much of the blueprint shift actually has data.

@@ -17,7 +17,7 @@ router.get('/settings', async (req,res,next)=>{
   try {
     let s=await PlantSettings.findOne();
     if (!s) s=await PlantSettings.create({plantName:'Manufacturing Plant',adminPassword:'admin123'});
-    res.json({plantName:s.plantName,sarTolerancePct:s.sarTolerancePct??10});
+    res.json({plantName:s.plantName,sarTolerancePct:s.sarTolerancePct??10,standardShiftMinutes:s.standardShiftMinutes??0});
   } catch(e){next(e);}
 });
 
@@ -25,13 +25,18 @@ router.put('/settings', requireAdmin, async (req,res,next)=>{
   try {
     let s=await PlantSettings.findOne();
     if (!s) s=await PlantSettings.create({});
-    const {plantName,adminPassword,sarTolerancePct}=req.body;
+    const {plantName,adminPassword,sarTolerancePct,standardShiftMinutes}=req.body;
     if (plantName!==undefined)     s.plantName    =plantName;
     if (adminPassword!==undefined) s.adminPassword=adminPassword;
     if (sarTolerancePct!==undefined) {
       const t=parseFloat(sarTolerancePct);
       if (!Number.isFinite(t)||t<0||t>100) return res.status(400).json({error:'SAR tolerance must be 0–100 (%)'});
       s.sarTolerancePct=t;
+    }
+    if (standardShiftMinutes!==undefined) {
+      const m=parseFloat(standardShiftMinutes);
+      if (!Number.isFinite(m)||m<0||m>1440) return res.status(400).json({error:'Standard shift minutes must be 0–1440 (0 = derive from shift blueprint)'});
+      s.standardShiftMinutes=m;
     }
     await s.save();
     await auditLog('UPDATE_SETTINGS',`plantName=${s.plantName}`, req.user?.role || 'admin', req.user?.username);

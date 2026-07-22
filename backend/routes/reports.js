@@ -55,6 +55,23 @@ function buildWhere(query) {
 }
 
 /** Blueprint PROD minutes per shiftCode, loaded once per request */
+/**
+ * Standard shift length in production minutes — the Required-MP basis.
+ * Uses the plant setting when configured, otherwise derives it from the
+ * shift blueprint (the most common shift length), so a 420-minute plant
+ * and a 12-hour/720-minute plant both work with no configuration.
+ */
+async function getStandardShiftMin(shiftMinMap) {
+  const st = await PlantSettings.findOne();
+  const configured = num(st?.standardShiftMinutes, 0);
+  if (configured > 0) return configured;
+  const lens = Object.values(shiftMinMap || {}).filter(v => num(v) > 0);
+  if (!lens.length) return 480;                       // sane fallback
+  const tally = {};
+  for (const v of lens) tally[v] = (tally[v] || 0) + 1;
+  return num(Object.entries(tally).sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0], 480);
+}
+
 async function getShiftMinMap() {
   const ivs = await ShiftInterval.findAll({ where: { intervalType: 'PROD' } });
   const map = {};
@@ -154,13 +171,20 @@ router.get('/labour', ...guarded, async (req,res,next) => {
     // computed separately for each line and for the overall figure.
     const shiftMinMap = await getShiftMinMap();
 
+    const stdShiftMin = await getStandardShiftMin(shiftMinMap);
     const lineIds = [...new Set(slots.map(s => s.lineId))];
     const byLine  = lineIds.map(lid => {
-      const ls = slots.filter(s => s.lineId===lid);
+      const ls   = slots.filter(s => s.lineId===lid);
+      const days = new Set(ls.map(s => s.date)).size || 1;
       return { lineId:lid, lineName:lineMap[lid]?.name||lid, fractal:lineMap[lid]?.fractal||'',
-               ...calcLabour(ls, totalBlueprintMin(ls, shiftMinMap)) };
+               ...calcLabour(ls, totalBlueprintMin(ls, shiftMinMap), stdShiftMin * days) };
     });
-    res.json({ overall: sumLabour(byLine), byLine });
+    // Which shifts/days actually contributed time, so the report can
+    // explain its denominator (a whole-day view spans every shift that
+    // has entries, which is why it differs from one shift's figure).
+    const shiftsIncluded = [...new Set(slots.map(s => s.shiftCode))].sort();
+    const daysIncluded   = [...new Set(slots.map(s => s.date))].length;
+    res.json({ overall: sumLabour(byLine), byLine, shiftsIncluded, daysIncluded, stdShiftMin });
   } catch(e){next(e);}
 });
 
@@ -251,6 +275,7 @@ router.get('/pmr', ...guarded, async (req,res,next) => {
 
     const slots    = await annotatePlannedDt(plainSlots(rawSlotsShift));
     const daySlots = plainSlots(rawSlotsDay);
+    const pmrStdShiftMin = await getStandardShiftMin(shiftMinMap);
     const lineMap={}, prodMap={};
     for (const l of lines) lineMap[l.id]={ name:l.name, fractal:l.fractal?.name||'' };
     for (const p of prods) prodMap[p.id]=p.toJSON();
@@ -286,7 +311,8 @@ router.get('/pmr', ...guarded, async (req,res,next) => {
         };
       });
 
-      const labourRes = calcLabour(ls, totalBlueprintMin(ls, shiftMinMap));
+      const _pmrDays = new Set(ls.map(x => x.date)).size || 1;
+      const labourRes = calcLabour(ls, totalBlueprintMin(ls, shiftMinMap), pmrStdShiftMin * _pmrDays);
 
       return {
         lineId:   lid,
@@ -349,7 +375,8 @@ router.get('/plant-head', ...guarded, async (req,res,next) => {
     const oeeT  = calcOEE(tSlots);
     const pvaT  = calcPlanVsActual(tPlans, tSlots);
     const sarT  = calcSAR(tPlans, tSlots, { tolerancePct });
-    const labT  = calcLabour(tSlots, totalBlueprintMin(tSlots, shiftMinMap));
+    const phStdShiftMin = await getStandardShiftMin(shiftMinMap);
+    const labT  = calcLabour(tSlots, totalBlueprintMin(tSlots, shiftMinMap), phStdShiftMin);
     const dtT   = calcDowntimePareto(tSlots);
 
     const lineIds = [...new Set([...tSlots.map(s=>s.lineId), ...tPlans.map(p=>p.lineId)])];

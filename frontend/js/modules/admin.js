@@ -42,6 +42,9 @@ const Admin = (() => {
         <div class="field"><label class="field__label" title="Qty adherence band for SAR: actual must be within ± this % of planned qty">SAR Qty Tolerance (±%)</label>
           <input id="set-sar-tol" type="number" min="0" max="100" step="0.5" class="field__input" value="${AppState.sarTolerancePct ?? 10}">
         </div>
+        <div class="field"><label class="field__label" title="Production minutes in one standard shift — the basis for Required MP. 420 for a 7-hour shift, 720 for a 12-hour plant. Leave 0 to derive it from the shift blueprint.">Standard Shift (prod. minutes)</label>
+          <input id="set-std-shift" type="number" min="0" max="1440" step="10" class="field__input" value="${AppState.standardShiftMinutes ?? 0}" placeholder="0 = auto from blueprint">
+        </div>
         <button class="btn btn--primary" style="align-self:flex-end" data-onclick="Admin.saveSettings()">Save Settings</button>
       </div>
     </div>`;
@@ -50,9 +53,11 @@ const Admin = (() => {
   async function saveSettings() {
     const plantName = $('set-plant')?.value?.trim();
     const sarTol    = $('set-sar-tol')?.value;
+    const stdShift  = $('set-std-shift')?.value;
     if (!plantName) { Toast.err('Plant name required.'); return; }
     const body = { plantName };
     if (sarTol !== undefined && sarTol !== '') body.sarTolerancePct = parseFloat(sarTol);
+    if (stdShift !== undefined && stdShift !== '') body.standardShiftMinutes = parseFloat(stdShift);
     try {
       await API.MasterAPI.updateSettings(body);
       Toast.ok('Settings saved.');

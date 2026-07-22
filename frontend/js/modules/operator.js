@@ -206,8 +206,13 @@ const Op = (() => {
       _savedSlots = slotsData || [];
       _sel('op-submitted').textContent = _savedSlots.length;
       _sel('op-pending').textContent   = Math.max(0, _prodSlots.length - _savedSlots.length);
+      // Required MP depends only on the QUANTITY planned for the day —
+      // not on how many shifts are used to build it. Basis = the plant's
+      // standard shift length (setting, else this shift's blueprint).
+      const mpBasisMin = num(AppState.standardShiftMinutes, 0) > 0
+        ? num(AppState.standardShiftMinutes) : shiftProdMin;
       const sumEl = _sel('op-live-summary');
-      if (sumEl) sumEl.innerHTML = _liveSummary(dayPlans || [], daySlots || [], shiftProdMin);
+      if (sumEl) sumEl.innerHTML = _liveSummary(dayPlans || [], daySlots || [], mpBasisMin);
       hoursEl.innerHTML =
         (_priorAdjusted ? '<div class="alert" style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;font-size:12px;margin-bottom:10px">ℹ Hourly plan below shows the <b>balance remaining for this shift</b> — quantities already produced in earlier shifts today have been deducted. Whole-day progress is in the table above.</div>' : '')
         + _prodSlots.map(slotObj => _hourCard(slotObj, date, shift)).join('');
@@ -222,7 +227,7 @@ const Op = (() => {
   // SAR / Plan-vs-Actual reports (per-sequence for multi-sequence parts,
   // unplanned production as its own UP row) so numbers always agree.
   // Refreshes automatically after every hourly save.
-  function _liveSummary(plans, slots, shiftProdMin) {
+  function _liveSummary(plans, slots, mpBasisMin) {
     if (!plans.length && !slots.length) return '';
 
     const byProdOk={}, byProdNok={}, bySeqOk={}, bySeqNok={};
@@ -288,9 +293,12 @@ const Op = (() => {
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px">
         <h3 style="font-size:14px;font-weight:900;margin:0">📊 Today's Progress <span style="font-weight:600;color:#64748b;font-size:11px">(whole day · updates on save)</span></h3>
         <span style="display:flex;gap:8px;flex-wrap:wrap">
-          ${shiftProdMin > 0 && planStdMin > 0 ? `<span class="pill" style="background:#e0f2fe;font-weight:800"
-            title="Manpower needed to complete the whole day plan within this shift's ${shiftProdMin} production minutes.\nΣ(CT × Plan qty) = ${Math.round(planStdMin)} std min ÷ ${shiftProdMin} min = ${(planStdMin/shiftProdMin).toFixed(2)} MP">
-            👥 Required MP (plan): ${(planStdMin/shiftProdMin).toFixed(2)}</span>` : ''}
+          ${mpBasisMin > 0 && planStdMin > 0 ? `<span class="pill" style="background:#e0f2fe;font-weight:800"
+            title="Manpower the day's planned QUANTITY requires. Independent of how many shifts are used.\nΣ(CT × Plan qty) = ${Math.round(planStdMin)} std min ÷ ${mpBasisMin} min (standard shift) = ${(planStdMin/mpBasisMin).toFixed(2)} MP">
+            👥 Required MP (plan): ${(planStdMin/mpBasisMin).toFixed(2)}</span>
+          <span class="pill" style="background:#f1f5f9;font-weight:800"
+            title="Work content = Σ(CT × qty) in standard man-minutes — fixed for this quantity on any shift or day.">
+            🧮 Work: ${Math.round(planStdMin)} std min</span>` : ''}
           <span class="pill" style="background:${dtMin>0?'#fef3c7':'#f1f5f9'};font-weight:800">⏱ Downtime: ${dtMin} min</span>
         </span>
       </div>

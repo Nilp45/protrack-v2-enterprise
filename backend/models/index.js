@@ -97,6 +97,10 @@ const PlantSettings = sequelize.define('PlantSettings', {
   adminPassword: { type: DataTypes.STRING, defaultValue: 'admin123', field: 'admin_password' },
   // Qty-adherence tolerance for SAR, in percent (±). Default ±10%.
   sarTolerancePct: { type: DataTypes.FLOAT, allowNull: false, defaultValue: 10, field: 'sar_tolerance_pct' },
+  // Standard shift length in PRODUCTION minutes, used as the Required-MP
+  // basis (420 for a 7-hour shift, 720 for a 12-hour plant). 0 = derive
+  // automatically from the shift blueprint.
+  standardShiftMinutes: { type: DataTypes.FLOAT, allowNull: false, defaultValue: 0, field: 'standard_shift_minutes' },
   // Signed vendor license key (see backend/license/)
   licenseKey:      { type: DataTypes.TEXT, allowNull: true, field: 'license_key' },
 }, { tableName: 'plant_settings' });

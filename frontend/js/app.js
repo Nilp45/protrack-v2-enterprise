@@ -30,6 +30,7 @@ const AppState = {
     ]);
     this.plantName = settings.plantName || 'ProTrack';
     this.sarTolerancePct = (settings.sarTolerancePct ?? 10);
+    this.standardShiftMinutes = num(settings.standardShiftMinutes, 0);
     this.fractals  = fractals;
     this.lines     = lines.filter(l => l.isActive !== false);
     this.products  = products.filter(p => p.isActive !== false);

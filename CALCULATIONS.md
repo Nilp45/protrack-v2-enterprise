@@ -7,6 +7,29 @@ checked against this spec and against the automated verification suite
 for every rule below. All times are industrial minutes (decimals allowed,
 e.g. 1.89 min).
 
+## Required Manpower
+
+Required MP = Σ(CT × OK qty) ÷ (Standard shift minutes × Number of days).
+
+Manpower required is a property of the QUANTITY produced, not of the shift
+pattern used to produce it. The denominator is therefore the plant's
+standard shift length — never the sum of shifts that happened to run — so
+the same quantity returns the same figure whether it was built in one
+shift or spread across two or three, and whether the report covers one day
+or a month (the day count scales the basis).
+
+Standard shift minutes comes from Plant Settings ("Standard Shift (prod.
+minutes)"); 420 for a seven-hour shift, 720 for a twelve-hour plant. Left
+at 0 it is derived automatically from the shift blueprint, so plants that
+use one shift structure need no configuration.
+
+Work Content = Σ(CT × qty) in standard man-minutes is reported alongside.
+It is fixed for a given quantity on any shift or day, and is the figure to
+use when costing an order's labour.
+
+Required MP is a ratio, not a crew size: round it up for deployment, and
+read it as utilisation when a line has a fixed number of manned stations.
+
 ## DLE — Direct Labour Efficiency
 
 DLE % = Σ(CT × OK qty) ÷ ((Total Shift Time − Planned Setup) × Deployed MP) × 100.

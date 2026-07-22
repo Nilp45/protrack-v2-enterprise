@@ -158,16 +158,22 @@ const Reports = (() => {
     const rows = d.byLine || [];
     return _hdr('Manpower Report',
       _filterText(p),
-      `<b>Required MP</b> = Σ(CT × OK Qty) ÷ (Total Shift Time − Planned Setup) &nbsp;→ workers theoretically needed given the output<br>
+      `<b>Work Content</b> = Σ(CT × Qty) in standard man-minutes &nbsp;→ the labour this quantity needs. <b>Same on any shift or any day</b><br>
+       <b>Required MP</b> = Work Content ÷ (Standard shift minutes × No. of days) &nbsp;→ depends only on the <b>quantity produced</b>, not on how many shifts were used<br>
        <b>Actual MP</b> = average of the hourly manpower entries (time-weighted)<br>
        <b>MP Gap</b> = Actual MP − Required MP &nbsp;(positive = over-staffed, negative = under-staffed)<br>
        <b>Net Avail Min</b> = Total Shift Time (full shift blueprint) − Planned Setup`) + `
-    <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr)">
-      ${_kpi('Required MP',    ov.requiredMP, '',                               'Σ(CT × OK) ÷ Net Avail — theoretical headcount needed')}
+    <div class="kpi-grid" style="grid-template-columns:repeat(5,1fr)">
+      ${_kpi('Work Content',   ov.workContentMin, '',                           'Σ(CT × Qty) std man-min — fixed for this quantity, any shift or day')}
+      ${_kpi('Required MP',    ov.requiredMP, '',                               'Work Content ÷ Net Avail — headcount for THIS time window')}
       ${_kpi('Actual MP',      ov.actualMP,   ov.actualMP>ov.requiredMP?'red':'green','Weighted avg deployed manpower')}
       ${_kpi('MP Gap',         ov.mpGap,      ov.mpGap>0?'red':'green',        'Actual − Required (+ = over-staffed)')}
-      ${_kpi('Net Avail Min',  ov.netAvail,   '',                              'Σ(Avail − Setup) across all slots')}
+      ${_kpi('MP Basis Min',   ov.mpBasisMin, '',                              `Standard shift ${d.stdShiftMin||'—'} min × ${d.daysIncluded||1} day(s)`)}
     </div>
+    ${(d.shiftsIncluded||[]).length > 1 ? `<div class="alert" style="background:#f0fdf4;border:1px solid #86efac;color:#166534;font-size:12px;margin-bottom:10px">
+      ✓ ${d.shiftsIncluded.length} shifts ran (${d.shiftsIncluded.join(', ')}). Required MP is unaffected by this —
+      it is the manpower the <b>quantity</b> needs, measured against a standard ${d.stdShiftMin||''}-minute shift per day.
+    </div>` : ''}
     <div class="tbl-wrap"><table>
       <tr>
         <th>Fractal</th><th>Line</th>
