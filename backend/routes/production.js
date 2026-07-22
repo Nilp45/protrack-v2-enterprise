@@ -4,7 +4,7 @@
  */
 const router = require('express').Router();
 const { Op } = require('sequelize');
-const { Plan, ProductionSlot, SlotItem, DowntimeEvent, ShiftInterval, Product, ProductRevision, DowntimeCategory } = require('../models');
+const { sequelize, Plan, ProductionSlot, SlotItem, DowntimeEvent, ShiftInterval, Product, ProductRevision, DowntimeCategory } = require('../models');
 const { auditLog } = require('../middleware');
 const { revisionAt, slotMinutes, allocatePlansToSlots, num } = require('../config/calcEngine');
 
@@ -186,27 +186,120 @@ router.post('/save-slot', async (req,res,next)=>{
       if (mins > _slotCap) return res.status(400).json({ error: `Downtime "${d.category}" (${mins} min) exceeds the slot's available time (${_slotCap} min).` });
       cleanedDowntimes.push({ id:d.id||uid('dt'), category:d.category, startTime:st, endTime:en, minutes:mins, remark:d.remark||'' });
     }
+    // The SUM matters as much as each event: 40 + 40 minutes cannot happen
+    // inside a 60-minute hour, and if accepted it drives availability to 0.
+    const _dtTotal = cleanedDowntimes.reduce((a, d) => a + num(d.minutes), 0);
+    if (_dtTotal > _slotCap) {
+      return res.status(400).json({
+        error: `Total downtime ${_dtTotal} min exceeds the hour's available time (${_slotCap} min). ` +
+               `Please check the entries — overlapping stops should be logged once.`,
+      });
+    }
 
     const {date,lineId,shiftCode,timeSlot,availableTime,plannedSetupTime,deployedMp,remark,entries,downtimes}=req.body;
     if (!date||!lineId||!shiftCode||!timeSlot)
       return res.status(400).json({error:'date, lineId, shiftCode, timeSlot required'});
+
+    // ── Entry sanity checks (typos must never reach the database) ──
+    const MAX_QTY = 1000000;      // one hour of production, generous ceiling
+    const MAX_ROWS = 500;         // rows in a single hour
+    const MAX_TEXT = 2000;        // free-text length
+    if (Array.isArray(entries)) {
+      if (entries.length > MAX_ROWS)
+        return res.status(400).json({ error: `Too many rows in one hour (${entries.length}); maximum is ${MAX_ROWS}.` });
+      for (const e of entries) {
+        const okQ = Number(e.actualOk), nokQ = Number(e.actualNotOk);
+        if (e.actualOk != null && (!Number.isFinite(okQ) || okQ < 0))
+          return res.status(400).json({ error: `OK quantity must be zero or more (got "${e.actualOk}").` });
+        if (e.actualNotOk != null && (!Number.isFinite(nokQ) || nokQ < 0))
+          return res.status(400).json({ error: `Not-OK quantity must be zero or more (got "${e.actualNotOk}").` });
+        if (okQ > MAX_QTY || nokQ > MAX_QTY)
+          return res.status(400).json({ error: `Quantity looks like a typo (over ${MAX_QTY.toLocaleString()}). Please check the entry.` });
+        if (e.nokRemark && String(e.nokRemark).length > MAX_TEXT)
+          return res.status(400).json({ error: 'Defect note is too long.' });
+      }
+    }
+    if (remark && String(remark).length > MAX_TEXT)
+      return res.status(400).json({ error: 'Hour remark is too long (max 2000 characters).' });
+    if (Number(availableTime) < 0 || Number(plannedSetupTime) < 0 || Number(deployedMp) < 0)
+      return res.status(400).json({ error: 'Time and manpower values cannot be negative.' });
     if ((downtimes||[]).length>0 && !sameDayEditable(date))
       return res.status(400).json({error:'Downtime can only be added on the current day.'});
 
-    let slot=await ProductionSlot.findOne({where:{date,lineId,shiftCode,timeSlot}});
-    if (slot){
-      await slot.update({availableTime:num(availableTime,60),plannedSetupTime:num(plannedSetupTime),deployedMp:num(deployedMp),remark:remark||'',savedAt:new Date()});
-      await SlotItem.destroy({where:{slotId:slot.id}});
-      await DowntimeEvent.destroy({where:{slotId:slot.id}});
-    } else {
-      slot=await ProductionSlot.create({id:uid('e'),date,lineId,shiftCode,timeSlot,availableTime:num(availableTime,60),plannedSetupTime:num(plannedSetupTime),deployedMp:num(deployedMp),remark:remark||'',savedAt:new Date()});
+    // ── Merge duplicate rows ───────────────────────────
+    // (product + sequence + planned/unplanned) identifies a row within an
+    // hour. A malformed client sending the same key twice would otherwise
+    // double-count output, so fold them into one row.
+    let cleanEntries = entries;
+    if (Array.isArray(entries) && entries.length) {
+      const byKey = new Map();
+      for (const e of entries) {
+        const k = `${e.productId}|${num(e.sequence,1)}|${e.isUnplanned ? 1 : 0}`;
+        const prev = byKey.get(k);
+        if (!prev) { byKey.set(k, { ...e }); continue; }
+        prev.actualOk    = num(prev.actualOk)    + num(e.actualOk);
+        prev.actualNotOk = num(prev.actualNotOk) + num(e.actualNotOk);
+        // merge defect breakdowns by category
+        const parse = v => { try { return JSON.parse(v || '[]'); } catch { return []; } };
+        const agg = {};
+        for (const b of [...parse(prev.nokRemark), ...parse(e.nokRemark)])
+          agg[b.category] = (agg[b.category] || 0) + num(b.qty);
+        const rows = Object.entries(agg).map(([category, qty]) => ({ category, qty }));
+        prev.nokRemark = rows.length ? JSON.stringify(rows) : null;
+      }
+      cleanEntries = [...byKey.values()];
     }
-    if (Array.isArray(entries)&&entries.length){
-      await SlotItem.bulkCreate(entries.map(e=>({slotId:slot.id,productId:e.productId,pnSnap:e.pnSnap||'',nameSnap:e.nameSnap||'',sequence:num(e.sequence,1),planQty:num(e.planQty),hourlyPlanQty:num(e.hourlyPlanQty),actualOk:num(e.actualOk),actualNotOk:num(e.actualNotOk),ctSnap:num(e.ctSnap,1),pitchSnap:num(e.pitchSnap,1),revisionSnap:e.revisionSnap||'R0',isUnplanned:!!e.isUnplanned,nokRemark:e.nokRemark||null})));
-    }
-    if (Array.isArray(downtimes)&&downtimes.length){
-      await DowntimeEvent.bulkCreate(cleanedDowntimes.map(d=>({ ...d, slotId: slot.id })));
-    }
+
+    // ── Atomic write ──────────────────────────────────
+    // A slot is REPLACED on save (delete rows, insert fresh). Without a
+    // transaction, two saves arriving together (double-clicked Save, or
+    // two terminals on the same hour) interleave their delete/insert and
+    // leave duplicated rows — production would read 2-3x actual. One
+    // transaction plus the unique slot index makes the save idempotent.
+    let slot;
+    // Retry on lock contention: when two saves land together the loser
+    // gets SQLITE_BUSY / a lock timeout. Retrying briefly makes a
+    // double-clicked Save succeed quietly instead of showing an error.
+    const withRetry = async (fn, tries = 5) => {
+      for (let i = 0; i < tries; i++) {
+        try { return await fn(); }
+        catch (err) {
+          const msg = `${err.name || ''} ${err.parent?.code || ''} ${err.message || ''}`;
+          const transient = /SQLITE_BUSY|database is locked|SequelizeTimeoutError|deadlock|could not serialize/i.test(msg);
+          if (!transient || i === tries - 1) throw err;
+          await new Promise(r => setTimeout(r, 60 * (i + 1) + Math.random() * 40));
+        }
+      }
+    };
+    await withRetry(() => sequelize.transaction(async (t) => {
+      slot = await ProductionSlot.findOne({
+        where: { date, lineId, shiftCode, timeSlot }, transaction: t, lock: t.LOCK.UPDATE,
+      });
+      if (slot) {
+        await slot.update({availableTime:num(availableTime,60),plannedSetupTime:num(plannedSetupTime),deployedMp:num(deployedMp),remark:remark||'',savedAt:new Date()}, { transaction: t });
+      } else {
+        try {
+          slot = await ProductionSlot.create({id:uid('e'),date,lineId,shiftCode,timeSlot,availableTime:num(availableTime,60),plannedSetupTime:num(plannedSetupTime),deployedMp:num(deployedMp),remark:remark||'',savedAt:new Date()}, { transaction: t });
+        } catch (err) {
+          // Lost the race to create — the other request just made it.
+          if (err.name === 'SequelizeUniqueConstraintError') {
+            slot = await ProductionSlot.findOne({
+              where: { date, lineId, shiftCode, timeSlot }, transaction: t, lock: t.LOCK.UPDATE,
+            });
+            await slot.update({availableTime:num(availableTime,60),plannedSetupTime:num(plannedSetupTime),deployedMp:num(deployedMp),remark:remark||'',savedAt:new Date()}, { transaction: t });
+          } else { throw err; }
+        }
+      }
+      // Replace this slot's rows wholesale, inside the same transaction.
+      await SlotItem.destroy({ where: { slotId: slot.id }, transaction: t });
+      await DowntimeEvent.destroy({ where: { slotId: slot.id }, transaction: t });
+      if (Array.isArray(cleanEntries) && cleanEntries.length) {
+        await SlotItem.bulkCreate(cleanEntries.map(e=>({slotId:slot.id,productId:e.productId,pnSnap:e.pnSnap||'',nameSnap:e.nameSnap||'',sequence:num(e.sequence,1),planQty:num(e.planQty),hourlyPlanQty:num(e.hourlyPlanQty),actualOk:num(e.actualOk),actualNotOk:num(e.actualNotOk),ctSnap:num(e.ctSnap,1),pitchSnap:num(e.pitchSnap,1),revisionSnap:e.revisionSnap||'R0',isUnplanned:!!e.isUnplanned,nokRemark:e.nokRemark||null})), { transaction: t });
+      }
+      if (Array.isArray(downtimes) && downtimes.length) {
+        await DowntimeEvent.bulkCreate(cleanedDowntimes.map(d=>({ ...d, slotId: slot.id })), { transaction: t });
+      }
+    }));
     await auditLog('SAVE_ENTRY',`${date} ${shiftCode} ${lineId} ${timeSlot}`, req.user?.role || 'operator', req.user?.username);
     const saved=await fetchSlots({id:slot.id});
     res.json({ok:true,slot:saved[0]||null});

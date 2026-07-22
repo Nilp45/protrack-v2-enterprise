@@ -131,7 +131,12 @@ const ProductionSlot = sequelize.define('ProductionSlot', {
   deployedMp:       { type: DataTypes.INTEGER, defaultValue: 0, field: 'deployed_mp', comment: 'Actual deployed manpower' },
   remark:           { type: DataTypes.TEXT, allowNull: true },
   savedAt:          { type: DataTypes.DATE, allowNull: true, field: 'saved_at' },
-}, { tableName: 'production_slots' });
+}, {
+  tableName: 'production_slots',
+  // One slot per line+shift+hour+day. Prevents a double-clicked Save (or
+  // two terminals saving at once) from creating duplicate slots.
+  indexes: [{ unique: true, name: 'ux_slot_key', fields: ['date', 'line_id', 'shift_code', 'time_slot'] }],
+});
 
 /**
  * SlotItem — individual product entry within a production slot

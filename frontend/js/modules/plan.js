@@ -261,7 +261,7 @@ const Plan = (() => {
       const body   = rows.map(p => {
         const prod = AppState.productById(p.productId);
         return [p.date, AppState.fractalByLine(p.lineId), AppState.lineName(p.lineId), p.sequence,
-          prod?.partNumber||p.productId, prod?.name||'', p.plannedQty].map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',');
+          prod?.partNumber||p.productId, prod?.name||'', p.plannedQty].map(csvCell).join(',');
       }).join('\n');
       dl(`plan_export_${from}_to_${to||from}.csv`, header + body, 'text/csv');
       Toast.ok('Plan exported.');

@@ -4,7 +4,7 @@
  */
 const router = require('express').Router();
 const { Op }  = require('sequelize');
-const { PlantSettings, Fractal, ProductionLine, Product, ProductRevision, DowntimeCategory, ShiftInterval } = require('../models');
+const { PlantSettings, Fractal, ProductionLine, Product, ProductRevision, DowntimeCategory, ShiftInterval, ProductionSlot, Plan } = require('../models');
 const { auditLog, requireAdmin } = require('../middleware');
 const { revisionAt } = require('../config/calcEngine');
 
@@ -103,6 +103,20 @@ router.delete('/lines/:id', requireAdmin, async (req,res,next)=>{
   try {
     const row=await ProductionLine.findByPk(req.params.id);
     if (!row) return res.status(404).json({error:'Line not found'});
+    // Never destroy a line that carries history — the production records
+    // would be orphaned and every past report for it would lose its name.
+    // Deactivating hides it from entry screens and keeps the history intact.
+    const [slots, plans] = await Promise.all([
+      ProductionSlot.count({ where: { lineId: row.id } }),
+      Plan.count({ where: { lineId: row.id } }),
+    ]);
+    if (slots > 0 || plans > 0) {
+      return res.status(409).json({
+        code: 'LINE_IN_USE',
+        error: `"${row.name}" has ${slots} saved production hour(s) and ${plans} plan row(s). ` +
+               `Set it to Inactive instead — that hides it from entry screens while keeping all history.`,
+      });
+    }
     await row.destroy(); res.json({ok:true});
   } catch(e){next(e);}
 });

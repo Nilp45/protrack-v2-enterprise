@@ -18,7 +18,7 @@ const path         = require('path');
 const cookieParser = require('cookie-parser');
 const rateLimit    = require('express-rate-limit');
 
-const { sequelize, User } = require('./models');
+const { sequelize, User, ProductionSlot, SlotItem, DowntimeEvent } = require('./models');
 const { errorHandler, notFound } = require('./middleware');
 const { authenticate, authorize, domainGuard } = require('./middleware/auth');
 const authConfig = require('./auth/config');
@@ -147,6 +147,47 @@ async function boot() {
     // alter:true safely adds new columns without dropping data (dev mode).
     // For production Postgres/MSSQL, use proper migrations instead.
     // alter:true breaks SQLite when columns already exist — use false (safe: creates missing tables only)
+    // SQLite: WAL journaling lets readers work while a write is in
+    // progress, and busy_timeout makes a concurrent write wait rather
+    // than fail instantly. Both markedly reduce "database is locked"
+    // when several operators save at the same moment.
+    if ((process.env.DB_ADAPTER || 'sqlite') === 'sqlite') {
+      try {
+        await sequelize.query('PRAGMA journal_mode = WAL;');
+        await sequelize.query('PRAGMA busy_timeout = 8000;');
+        await sequelize.query('PRAGMA synchronous = NORMAL;');
+      } catch (e) { console.warn('[DB] pragma:', e.message); }
+    }
+
+    // ── PRE-SYNC REPAIR ───────────────────────────────
+    // sync() will create the unique slot index, which fails if the
+    // database already holds duplicate slots (created by a double-clicked
+    // Save before that guard existed). Merge them first, keeping the most
+    // recently saved slot, so the index can be applied cleanly.
+    try {
+      const [dupes] = await sequelize.query(`
+        SELECT date, line_id, shift_code, time_slot, COUNT(*) AS n
+        FROM production_slots
+        GROUP BY date, line_id, shift_code, time_slot
+        HAVING COUNT(*) > 1`);
+      for (const d of (dupes || [])) {
+        const [rows] = await sequelize.query(
+          `SELECT id FROM production_slots
+           WHERE date = ? AND line_id = ? AND shift_code = ? AND time_slot = ?
+           ORDER BY saved_at DESC`,
+          { replacements: [d.date, d.line_id, d.shift_code, d.time_slot] });
+        const keep = rows[0]?.id;
+        const drop = rows.slice(1).map(r => r.id);
+        for (const id of drop) {
+          await sequelize.query('DELETE FROM slot_items     WHERE slot_id = ?', { replacements: [id] });
+          await sequelize.query('DELETE FROM downtime_events WHERE slot_id = ?', { replacements: [id] });
+          await sequelize.query('DELETE FROM production_slots WHERE id = ?',     { replacements: [id] });
+        }
+        if (drop.length)
+          console.log(`🔧 Merged ${drop.length} duplicate slot(s) for ${d.date} ${d.line_id} ${d.time_slot} (kept ${keep})`);
+      }
+    } catch (_) { /* fresh database — table does not exist yet */ }
+
     await sequelize.sync({ alter: false });
 
     // Lightweight auto-migration: sync() creates missing TABLES but not
@@ -171,6 +212,20 @@ async function boot() {
       { type: DataTypes.TEXT, allowNull: true });
     await addColumnIfMissing('audit_events', 'username',
       { type: DataTypes.STRING(64), allowNull: true });
+
+    // sync() adds the unique slot index to NEW tables; existing tables
+    // need it added explicitly (duplicates were merged before sync).
+    try {
+      const idx = await qi.showIndex('production_slots').catch(() => []);
+      if (!idx.some(i => i.name === 'ux_slot_key')) {
+        await qi.addIndex('production_slots', {
+          name: 'ux_slot_key', unique: true,
+          fields: ['date', 'line_id', 'shift_code', 'time_slot'],
+        });
+        console.log('🔧 Migrated: unique slot index added');
+      }
+    } catch (e) { console.warn('[migrate] slot index:', e.message); }
+
 
     console.log(`✅ Database synced [${process.env.DB_ADAPTER || 'sqlite'}]`);
 

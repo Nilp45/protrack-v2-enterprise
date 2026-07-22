@@ -6,18 +6,18 @@
 
 :root {
   /* Core palette */
-  --navy:     #0f172a;
-  --slate:    #1e293b;
+  --navy:     #0b1119;
+  --slate:    #0d1520;
   --slate2:   #263348;
   --slate3:   #334155;
   --muted:    #64748b;
   --border:   #2d3f55;
-  --surface:  #eef1f4;   /* workshop grey */
+  --surface:  #f7f9fb;   /* work surface */
   --white:    #ffffff;
 
   /* Accent */
-  --blue:     #0e7490;   /* petrol cyan — HMI accent */
-  --blue-lt:  #0891b2;
+  --blue:     #0891b2;   /* signal cyan */
+  --blue-lt:  #06b6d4;
   --green:    #059669;
   --green-lt: #10b981;
   --red:      #dc2626;
@@ -28,6 +28,7 @@
 
   /* Typography */
   --font:     'Segoe UI', system-ui, Arial, sans-serif;
+  --font-disp:'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
   --font-mono:'Consolas', 'Courier New', monospace;
 
   /* Spacing / radius */
@@ -706,3 +707,125 @@ body { color: #1c2530; -webkit-font-smoothing: antialiased; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #c3ccd6; border-radius: 6px; border: 2px solid var(--surface); }
 ::-webkit-scrollbar-thumb:hover { background: #a7b3c0; }
+
+
+/* ════════════════════════════════════════════════════════════
+   INSTRUMENT PANEL — premium theme layer (v2)
+   Self-hosted display font, signal-cyan accent, andon status,
+   instrument-readout numerals. Appended: overrides look only,
+   all class names and structure unchanged.
+════════════════════════════════════════════════════════════ */
+@font-face{font-family:'Space Grotesk';font-weight:400;font-display:swap;src:url(/fonts/sg-400.woff2) format('woff2')}
+@font-face{font-family:'Space Grotesk';font-weight:500;font-display:swap;src:url(/fonts/sg-500.woff2) format('woff2')}
+@font-face{font-family:'Space Grotesk';font-weight:600;font-display:swap;src:url(/fonts/sg-600.woff2) format('woff2')}
+@font-face{font-family:'Space Grotesk';font-weight:700;font-display:swap;src:url(/fonts/sg-700.woff2) format('woff2')}
+
+body{background:var(--surface);color:#0f1a26;-webkit-font-smoothing:antialiased}
+
+/* Display face for headings, KPI numbers, nav, buttons; tabular data everywhere */
+h1,h2,h3,.card__title,.kpi__val,.quick-stat__n,.page-hdr h1,
+.role-btn,.nav-btn,.btn,.rep-type-btn,.view-toggle__btn{font-family:var(--font-disp)}
+.table td,.table th,.kpi__val,.quick-stat__n,input,select,
+.line-card__stat-val{font-variant-numeric:tabular-nums}
+
+/* ── Sidebar: graphite instrument chassis ── */
+.sidebar{background:linear-gradient(180deg,#0d1520,#0a1119);border-right:1px solid #16222e}
+.sidebar__logo{font-family:var(--font-disp);font-weight:700;letter-spacing:-.01em}
+.sidebar__logo-dot{background:linear-gradient(135deg,#06b6d4,#0891b2);box-shadow:0 0 10px 1px #06b6d4aa}
+.sidebar__plant{color:#5f7488;letter-spacing:.04em}
+.sidebar__ver{color:#3f5266}
+
+/* Role + nav buttons: powered-circuit active state */
+.role-btn,.nav-btn{border-radius:9px;font-weight:500;color:#8199ad;transition:background .14s,color .14s}
+.role-btn:hover,.nav-btn:hover{color:#cfe0ec;background:#12202c}
+.role-btn.active,.nav-btn.active{color:#fff;background:#15232f;position:relative}
+.role-btn.active::before,.nav-btn.active::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:2px;background:#06b6d4;box-shadow:0 0 10px 1px #06b6d4}
+.sidebar__switch-btn{border-radius:9px}
+
+/* ── Top bar ── */
+.topbar{background:#ffffffef;backdrop-filter:blur(8px);border-bottom:1px solid #e7edf2}
+
+/* ── Page headings ── */
+.page-hdr h1{font-weight:700;letter-spacing:-.02em;color:#0f1a26}
+.page-hdr p{color:#5a6b7b}
+
+/* ── Cards ── */
+.card{background:#fff;border:1px solid #e7edf2;border-radius:14px;box-shadow:0 1px 2px #0f172a0d}
+.card:hover{box-shadow:0 2px 8px #0f172a12}
+.card__title{font-weight:600;letter-spacing:-.01em}
+
+/* ── KPI tiles: instrument readouts ── */
+.kpi{background:#fff;border:1px solid #e7edf2;border-radius:14px;border-left:0;position:relative;overflow:hidden}
+.kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--kpi-accent,#06b6d4)}
+.kpi__lbl{letter-spacing:.1em;text-transform:uppercase;color:#5a6b7b;font-size:11px;font-weight:600}
+.kpi__val{font-weight:700;font-size:34px;line-height:1;letter-spacing:-.03em;color:#0f1a26}
+
+/* ── Buttons ── */
+.btn{border-radius:10px;font-weight:600;letter-spacing:.01em;transition:filter .14s,transform .12s,box-shadow .14s}
+.btn:active{transform:translateY(1px)}
+.btn--primary,.btn--success{background:linear-gradient(180deg,#06b6d4,#0891b2);border:0;color:#fff;box-shadow:0 1px 2px #0891b255,inset 0 1px 0 #ffffff30}
+.btn--primary:hover,.btn--success:hover{filter:brightness(1.08)}
+.btn--danger{background:linear-gradient(180deg,#f43f5e,#e11d48);border:0;color:#fff}
+.rep-type-btn,.view-toggle__btn{border-radius:9px;font-weight:500}
+.rep-type-btn.active,.view-toggle__btn.active{background:linear-gradient(180deg,#06b6d4,#0891b2);color:#fff;border-color:transparent}
+
+/* ── Inputs ── */
+.field__input,.field__select{border-radius:10px;border:1px solid #d5dde6;transition:border-color .14s,box-shadow .14s}
+.field__input:focus,.field__select:focus{outline:none;border-color:#06b6d4;box-shadow:0 0 0 4px #06b6d422}
+.field__label{letter-spacing:.08em;text-transform:uppercase;font-size:11px;font-weight:600;color:#5a6b7b}
+
+/* ── Tables ── */
+.table th{background:#f2f6f9;letter-spacing:.05em;text-transform:uppercase;font-size:11px;color:#5a6b7b;border-bottom:2px solid #e2e9ef}
+.table td,.table th{padding:9px 11px}
+.table tr:hover td{background:#f6fafc}
+.total-row td,.total-row{background:#fff7ed}
+
+/* ── Pills / quick stats ── */
+.pill{border-radius:999px;letter-spacing:.02em;font-weight:600}
+.quick-stat{border-radius:11px;background:#f2f6f9;border:1px solid #e7edf2}
+.quick-stat__n{font-weight:700;font-size:19px}
+.quick-stat__lbl{letter-spacing:.06em;text-transform:uppercase;font-size:10px;color:#5a6b7b}
+
+/* ── Operator filter bar ── */
+.op-filterbar{border-radius:14px}
+.op-timeline-details summary{font-family:var(--font-disp);letter-spacing:.06em}
+
+/* ════════ LOGIN — split-screen brand ════════ */
+.brandmark{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,#06b6d4,#0891b2);position:relative;display:inline-block;box-shadow:0 0 0 1px #ffffff14,0 6px 18px #06b6d455;flex:none}
+.brandmark::before{content:"";position:absolute;inset:8px;border-radius:3px;background:#0b1119}
+.brandmark::after{content:"";position:absolute;left:11px;top:11px;width:4px;height:4px;border-radius:50%;background:#06b6d4;box-shadow:0 0 8px 2px #06b6d4}
+.brandmark__txt{font-family:var(--font-disp);font-weight:700;font-size:19px;color:#fff;letter-spacing:-.01em}
+.login-screen{position:fixed;inset:0;display:grid;grid-template-columns:1.05fr .95fr;z-index:99999}
+.login-screen__brand{background:radial-gradient(1100px 480px at 22% -8%,#0e344022,transparent),linear-gradient(160deg,#0d1520,#0a1017);position:relative;overflow:hidden;padding:56px;display:flex;flex-direction:column;justify-content:space-between}
+.login-screen__brand::after{content:"";position:absolute;inset:0;background-image:linear-gradient(#ffffff05 1px,transparent 1px),linear-gradient(90deg,#ffffff05 1px,transparent 1px);background-size:44px 44px;mask:radial-gradient(560px 380px at 30% 42%,#000,transparent);-webkit-mask:radial-gradient(560px 380px at 30% 42%,#000,transparent)}
+.login-screen__logo{display:flex;align-items:center;gap:11px;position:relative;z-index:1}
+.login-screen__hero{position:relative;z-index:1}
+.login-screen__eyebrow{font-family:var(--font-disp);font-size:12px;font-weight:500;letter-spacing:.22em;text-transform:uppercase;color:#06b6d4;margin-bottom:16px}
+.login-screen__head{font-family:var(--font-disp);font-weight:700;font-size:42px;line-height:1.06;letter-spacing:-.03em;color:#fff;max-width:15ch;margin:0}
+.login-screen__sub{color:#7f95a8;font-size:15px;line-height:1.6;margin-top:16px;max-width:42ch}
+.login-screen__stats{display:flex;gap:34px;position:relative;z-index:1}
+.lstat__n{font-family:var(--font-disp);font-weight:700;font-size:22px;color:#fff;letter-spacing:-.01em}
+.lstat__l{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#5f7488;margin-top:3px}
+.login-screen__form{background:var(--surface);display:flex;align-items:center;justify-content:center;padding:44px}
+.login-card{width:100%;max-width:360px}
+.login-card h2{font-family:var(--font-disp);font-weight:700;font-size:26px;letter-spacing:-.02em;color:#0f1a26;margin:0}
+.login-card p{color:#5a6b7b;font-size:14px;margin:6px 0 26px}
+.login-label{display:block;font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#5a6b7b;margin-bottom:7px}
+.login-input{width:100%;box-sizing:border-box;border:1px solid #d5dde6;background:#fff;border-radius:10px;padding:12px 14px;font-size:15px;margin-bottom:16px;transition:border-color .14s,box-shadow .14s}
+.login-input:focus{outline:none;border-color:#06b6d4;box-shadow:0 0 0 4px #06b6d422}
+.login-submit{width:100%;margin-top:8px;font-family:var(--font-disp);font-weight:600;font-size:15px;color:#fff;background:linear-gradient(180deg,#06b6d4,#0891b2);border:0;border-radius:10px;padding:13px;cursor:pointer;box-shadow:0 1px 2px #0891b255,inset 0 1px 0 #ffffff30;transition:filter .14s}
+.login-submit:hover{filter:brightness(1.08)}
+.login-err{background:#fff1f2;border:1px solid #fecdd3;color:#be123c;border-radius:9px;padding:9px 12px;font-size:12.5px;margin-bottom:14px}
+@media(max-width:820px){.login-screen{grid-template-columns:1fr}.login-screen__brand{display:none}}
+
+/* ── Live indicator (Plant Head / topbar) ── */
+.live-badge{display:inline-flex;align-items:center;gap:8px;font-family:var(--font-disp);font-size:12px;font-weight:500;letter-spacing:.05em;color:#0b8a6b;background:#ecfdf5;border:1px solid #a7f3d0;padding:6px 12px;border-radius:999px}
+.live-badge__dot{width:7px;height:7px;border-radius:50%;background:#10b981;animation:pt-pulse 2s infinite}
+@keyframes pt-pulse{0%{box-shadow:0 0 0 0 #10b98166}70%{box-shadow:0 0 0 6px #10b98100}100%{box-shadow:0 0 0 0 #10b98100}}
+
+/* ── Accessibility floor ── */
+:focus-visible{outline:2px solid #06b6d4;outline-offset:2px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#c3ccd6;border-radius:6px;border:2px solid var(--surface)}
+::-webkit-scrollbar-thumb:hover{background:#a7b3c0}

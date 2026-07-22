@@ -86,16 +86,31 @@ const AuthSession = (() => {
     const div = document.createElement('div');
     div.id = 'pt-login-overlay';
     div.innerHTML = `
-      <div style="position:fixed;inset:0;background:#0f172a;display:flex;align-items:center;justify-content:center;z-index:99999">
-        <div style="background:#fff;border-radius:14px;padding:32px;width:min(380px,90vw);box-shadow:0 20px 60px rgba(0,0,0,.4)">
-          <h2 style="margin:0 0 4px;font-size:20px;font-weight:900;color:#0f172a">ProTrack Enterprise</h2>
-          <p style="margin:0 0 20px;font-size:13px;color:#64748b">Sign in to continue</p>
-          <div id="pt-login-err" style="display:none;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:8px;padding:8px 12px;font-size:12px;margin-bottom:12px"></div>
-          <label style="display:block;font-size:12px;font-weight:700;color:#334155;margin-bottom:4px">Username</label>
-          <input id="pt-login-user" autocomplete="username" style="width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;font-size:14px;margin-bottom:12px">
-          <label style="display:block;font-size:12px;font-weight:700;color:#334155;margin-bottom:4px">Password</label>
-          <input id="pt-login-pass" type="password" autocomplete="current-password" style="width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;font-size:14px;margin-bottom:20px">
-          <button id="pt-login-btn" style="width:100%;background:var(--blue);color:#fff;border:0;border-radius:8px;padding:11px;font-size:14px;font-weight:800;cursor:pointer">Sign in</button>
+      <div class="login-screen">
+        <div class="login-screen__brand">
+          <div class="login-screen__logo"><span class="brandmark"></span><span class="brandmark__txt">ProTrack</span></div>
+          <div class="login-screen__hero">
+            <div class="login-screen__eyebrow">Production Intelligence</div>
+            <h1 class="login-screen__head">Every shift, measured to the minute.</h1>
+            <p class="login-screen__sub">Live OEE, sequence adherence and labour efficiency across every line — running on your floor, in real time.</p>
+          </div>
+          <div class="login-screen__stats">
+            <div><div class="lstat__n" id="pt-login-plant-stat">On&#8209;prem</div><div class="lstat__l">Your server</div></div>
+            <div><div class="lstat__n">Offline</div><div class="lstat__l">No cloud</div></div>
+            <div><div class="lstat__n">24/7</div><div class="lstat__l">Real&#8209;time</div></div>
+          </div>
+        </div>
+        <div class="login-screen__form">
+          <div class="login-card">
+            <h2>Sign in</h2>
+            <p>Enter your plant credentials to continue.</p>
+            <div id="pt-login-err" class="login-err" style="display:none"></div>
+            <label class="login-label">Username</label>
+            <input id="pt-login-user" class="login-input" autocomplete="username">
+            <label class="login-label">Password</label>
+            <input id="pt-login-pass" class="login-input" type="password" autocomplete="current-password">
+            <button id="pt-login-btn" class="login-submit">Sign in</button>
+          </div>
         </div>
       </div>`;
     document.body.appendChild(div);

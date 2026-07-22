@@ -82,6 +82,17 @@ function uid(p = 'x') { return p + Date.now().toString(36) + Math.random().toStr
 
 function formatDate(d) { return d ? String(d).slice(0,10) : '—'; }
 
+/**
+ * CSV-safe cell. Excel/Sheets treat a leading = + - @ as a formula, so a
+ * part number like "=cmd|..." would execute on open. Prefixing with an
+ * apostrophe neutralises it; quotes are doubled per CSV rules.
+ */
+function csvCell(v) {
+  let sVal = (v === null || v === undefined) ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(sVal)) sVal = "'" + sVal;
+  return '"' + sVal.replace(/"/g, '""') + '"';
+}
+
 function dl(name, text, type = 'text/plain') {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type }));
@@ -257,6 +268,7 @@ window.slotMinutes = slotMinutes;
 window.minuteDiff = minuteDiff;
 window.dl         = dl;
 window.csvParse   = csvParse;
+window.csvCell    = csvCell;
 window.csvParseLine = csvParseLine;
 window.parsePlanDate = parsePlanDate;
 window.formatDate = formatDate;
