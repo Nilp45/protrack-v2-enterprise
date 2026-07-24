@@ -200,5 +200,44 @@ console.log('Manpower roll-up — plant total sums the lines');
   check('overall net avail = sum (840)', overall.netAvail, 840);
 }
 
+// ═══ Unplanned production of a PLANNED part ═════════════
+// Regression: the operator marks extra output "Unplanned Product" for a
+// part that is also planned elsewhere that day. It must NOT be absorbed
+// into the plan row — it gets its own UP row and counts against SAR.
+console.log('Unplanned flag is authoritative (planned part produced unplanned)');
+{
+  const plans = [
+    { date:'2026-07-23', lineId:'L1', productId:'ABC', sequence:1, plannedQty:30 },
+    { date:'2026-07-23', lineId:'L1', productId:'ASD', sequence:2, plannedQty:20 },
+    { date:'2026-07-23', lineId:'L1', productId:'ABC', sequence:3, plannedQty:10 },
+    { date:'2026-07-23', lineId:'L1', productId:'BCD', sequence:4, plannedQty:30 },
+  ];
+  const slots = [
+    { date:'2026-07-23', lineId:'L1', shiftCode:'A', timeSlot:'06:15-07:15', availableTime:60, deployedMp:1,
+      items:[{ productId:'ABC', sequence:1, actualOk:30, actualNotOk:0, ctSnap:2, pitchSnap:2 },
+             { productId:'ASD', sequence:2, actualOk:10, actualNotOk:0, ctSnap:3, pitchSnap:3 }] },
+    { date:'2026-07-23', lineId:'L1', shiftCode:'A', timeSlot:'07:15-08:15', availableTime:60, deployedMp:1,
+      items:[{ productId:'ABC', sequence:3, actualOk:10, actualNotOk:0, ctSnap:2, pitchSnap:2 },
+             { productId:'BCD', sequence:4, actualOk:30, actualNotOk:0, ctSnap:1.5, pitchSnap:1.5 }] },
+    { date:'2026-07-23', lineId:'L1', shiftCode:'A', timeSlot:'09:30-10:30', availableTime:60, deployedMp:1,
+      items:[{ productId:'ASD', sequence:999, actualOk:10, actualNotOk:0, isUnplanned:true, ctSnap:3, pitchSnap:3 }] },
+  ];
+  const sar = calcSAR(plans, slots, { tolerancePct:10 });
+  check('SAR total rows = 4 plan + 1 UP', sar.total, 5);
+  check('SAR hits = 3 (seq2 fails on qty)', sar.sarHits, 3);
+  check('SAR % = 60', sar.sarPct, 60);
+  const seq2 = sar.rows.find(r => r.sequence === 2);
+  check('seq2 judged on planned qty only (10)', seq2.adherenceQty, 10);
+  check('seq2 qty adherence = N', seq2.qtyAdh, 'N');
+  const up = sar.rows.filter(r => r.sequence === 'UP');
+  check('one UP row of 10', [up.length, up[0] && up[0].adherenceQty], [1, 10]);
+
+  const pva = calcPlanVsActual(plans, slots);
+  check('PVA total actual includes unplanned (90)', pva.actualTotal, 90);
+  check('PVA matched to plan = 80', pva.reconciliation.matchedToPlan, 80);
+  check('PVA unplanned = 10, not out-of-sequence',
+    [pva.reconciliation.unplannedQty, pva.reconciliation.unsequencedQty], [10, 0]);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

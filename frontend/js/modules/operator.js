@@ -230,12 +230,23 @@ const Op = (() => {
   function _liveSummary(plans, slots, mpBasisMin) {
     if (!plans.length && !slots.length) return '';
 
+    // Entries flagged "Unplanned Product" must never be counted toward a
+    // plan row — otherwise a part planned elsewhere in the day absorbs
+    // them and the plan looks complete when it is not (matches the SAR
+    // and Plan-vs-Actual engines).
+    const isUP = it => !!it.isUnplanned || num(it.sequence) === 999;
     const byProdOk={}, byProdNok={}, bySeqOk={}, bySeqNok={};
+    const upOk={}, upNok={};
     let dtMin=0;
     for (const sl of slots) {
       for (const d of (sl.downtimes||[])) dtMin += num(d.minutes);
       for (const it of (sl.items||[])) {
         const pk=it.productId, sk=`${pk}|${num(it.sequence)}`;
+        if (isUP(it)) {
+          upOk[pk]=(upOk[pk]||0)+num(it.actualOk);
+          upNok[pk]=(upNok[pk]||0)+num(it.actualNotOk);
+          continue;
+        }
         byProdOk[pk]=(byProdOk[pk]||0)+num(it.actualOk);
         byProdNok[pk]=(byProdNok[pk]||0)+num(it.actualNotOk);
         bySeqOk[sk]=(bySeqOk[sk]||0)+num(it.actualOk);
@@ -271,10 +282,11 @@ const Op = (() => {
     });
 
     // Unplanned / out-of-sequence production (UP rows, same as reports)
-    const upSeen=new Set([...Object.keys(byProdOk), ...Object.keys(byProdNok)]);
+    const upSeen=new Set([...Object.keys(byProdOk), ...Object.keys(byProdNok),
+                          ...Object.keys(upOk), ...Object.keys(upNok)]);
     for (const pk of upSeen) {
-      const extraOk  = (byProdOk[pk]||0)  - (matchedOk[pk]||0);
-      const extraNok = (byProdNok[pk]||0) - (matchedNok[pk]||0);
+      const extraOk  = (byProdOk[pk]||0)  - (matchedOk[pk]||0)  + (upOk[pk]||0);
+      const extraNok = (byProdNok[pk]||0) - (matchedNok[pk]||0) + (upNok[pk]||0);
       if (extraOk > 0 || extraNok > 0) {
         const prod = AppState.productById(pk);
         totOk += Math.max(0, extraOk); totNok += Math.max(0, extraNok);

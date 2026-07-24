@@ -331,17 +331,24 @@ function calcDowntimePareto(slots) {
  * Actual for single-sequence parts = Σ(all items for that part) incl. unplanned same part
  */
 function calcPlanVsActual(plans, slots) {
-  const byProduct = {}, bySeq = {};
+  // Production the operator flagged "Unplanned Product" never counts
+  // toward a plan row — even when that part is planned elsewhere in the
+  // day. It appears as its own UP row and is reported as unplanned.
+  const UNPLANNED_SEQ = 999;
+  const isUP = (item) => !!item.isUnplanned || num(item.sequence) === UNPLANNED_SEQ;
+
+  const byProduct = {}, bySeq = {}, upByProduct = {};
   let totalOkAll = 0;
 
   for (const slot of (slots || [])) {
     for (const item of (slot.items || [])) {
       const ok = num(item.actualOk);
       const pk = `${slot.date}|${slot.lineId}|${item.productId}`;
+      totalOkAll += ok;
+      if (isUP(item)) { upByProduct[pk] = (upByProduct[pk] || 0) + ok; continue; }
       const sk = `${pk}|${num(item.sequence)}`;
       byProduct[pk] = (byProduct[pk] || 0) + ok;
       bySeq[sk]     = (bySeq[sk]     || 0) + ok;
-      totalOkAll   += ok;
     }
   }
 
@@ -379,6 +386,17 @@ function calcPlanVsActual(plans, slots) {
   const plannedParts = new Set(Object.keys(productSeqCount));
   const unplannedRows = [];
   let unsequencedQty = 0;
+
+  // (a0) explicitly flagged unplanned production — always its own row
+  for (const [pk, qty] of Object.entries(upByProduct)) {
+    if (qty <= 0) continue;
+    const [date, lineId, productId] = pk.split('|');
+    unplannedRows.push({
+      date, lineId, productId, sequence: 'UP',
+      plannedQty: 0, actual: qty, gap: -qty, completion: 0,
+      unplanned: true,
+    });
+  }
 
   // (a) planned parts: qty beyond what the plan rows absorbed
   for (const pk of plannedParts) {

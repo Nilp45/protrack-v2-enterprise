@@ -35,25 +35,36 @@
  */
 
 const num = (x, fb = 0) => { const n = parseFloat(x); return Number.isFinite(n) ? n : fb; };
+// The operator screen saves unplanned entries with this sequence marker
+// alongside isUnplanned:true; either signal identifies unplanned output.
+const UNPLANNED_SEQ = 999;
 const round = (x, p = 1) => { const f = 10 ** p; return Math.round(x * f) / f; };
 
 function calcSAR(plans, slots, options = {}) {
   const tolerancePct    = num(options.tolerancePct, 10);
   const requireQtyInSeq = !!options.requireQtyInSeq;
 
-  // byProduct: date|line|product → total OK from ALL production
-  // bySeq:     date|line|product|sequence → OK recorded with that sequence
-  const byProduct = {}, bySeq = {};
+  // An entry the operator marked "Unplanned Product" IS unplanned — even
+  // when the same part appears elsewhere in the day's plan. Without this,
+  // unplanned qty of a planned part was silently absorbed into that
+  // part's plan row, making adherence look perfect while a UP row that
+  // should have counted against SAR never appeared.
+  const isUP = (item) => !!item.isUnplanned || num(item.sequence) === UNPLANNED_SEQ;
+
+  // byProduct/bySeq: PLANNED production only (what plan rows are judged on)
+  // upByProduct:     production explicitly flagged unplanned
+  const byProduct = {}, bySeq = {}, upByProduct = {};
   let totalOkAll = 0;
 
   for (const slot of (slots || [])) {
     for (const item of (slot.items || [])) {
       const ok = num(item.actualOk);
       const pk = `${slot.date}|${slot.lineId}|${item.productId}`;
+      totalOkAll += ok;
+      if (isUP(item)) { upByProduct[pk] = (upByProduct[pk] || 0) + ok; continue; }
       const sk = `${pk}|${num(item.sequence)}`;
       byProduct[pk] = (byProduct[pk] || 0) + ok;
       bySeq[sk]     = (bySeq[sk]     || 0) + ok;
-      totalOkAll   += ok;
     }
   }
 
@@ -132,6 +143,18 @@ function calcSAR(plans, slots, options = {}) {
   // its own row with sequence "UP", Qty Adh = N, Seq Adh = N, and COUNTS
   // in the SAR denominator: unplanned production hurts adherence.
   if (options.includeUnplannedRows !== false) {
+    // (a0) production the operator explicitly flagged as unplanned —
+    //      always its own row, always N/N, always in the denominator.
+    for (const pk of Object.keys(upByProduct)) {
+      if (upByProduct[pk] <= 0) continue;
+      const [date, lineId, productId] = pk.split('|');
+      rows.push({
+        date, lineId, productId, sequence: 'UP', plannedQty: 0,
+        actualQty: upByProduct[pk], seqQty: upByProduct[pk], adherenceQty: upByProduct[pk],
+        multiSeq: false, qtyAdh: 'N', seqAdh: 'N', sar: 0, rsf: 0, unplanned: true,
+      });
+      total++;
+    }
     // (a) planned parts with qty beyond what plan rows absorbed
     for (const pk of Object.keys(seqCount)) {
       const extra = (byProduct[pk] || 0) - (partMatched[pk] || 0);
@@ -168,6 +191,7 @@ function calcSAR(plans, slots, options = {}) {
       totalOkAllProduction: totalOkAll,
       unsequencedQty,        // produced for planned parts but with a sequence matching no plan row
       unplannedParts,        // parts produced with no plan at all
+      flaggedUnplannedQty: Object.values(upByProduct).reduce((a, b) => a + b, 0),
     },
     // legacy aliases so existing consumers keep working
     rsfHits: sarHits,

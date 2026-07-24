@@ -7,6 +7,23 @@ checked against this spec and against the automated verification suite
 for every rule below. All times are industrial minutes (decimals allowed,
 e.g. 1.89 min).
 
+## Unplanned production
+
+Production the operator records with "+ Unplanned Product" is unplanned —
+always, even when the same part number also appears in that day's plan.
+It never counts toward a plan row's adherence; it becomes its own "UP"
+row with Qty Adherence = N and Seq Adherence = N, and that row counts in
+the SAR denominator, so unplanned output reduces adherence.
+
+This matters when a planned part is produced outside its sequence: the
+plan row is then judged only on the quantity actually recorded against
+its sequence, so a plan of 20 with 10 in-sequence plus 10 unplanned reads
+10 against plan (Qty Adh = N) plus a UP row of 10 — not a satisfied plan
+row of 20.
+
+Plan-vs-Actual reports the same split in its reconciliation line:
+matched to plan + out-of-sequence + unplanned = total OK produced.
+
 ## Required Manpower
 
 Required MP = Σ(CT × OK qty) ÷ (Standard shift minutes × Number of days).
